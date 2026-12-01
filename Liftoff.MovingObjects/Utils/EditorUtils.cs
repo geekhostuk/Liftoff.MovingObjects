@@ -9,16 +9,8 @@ namespace Liftoff.MovingObjects.Utils;
 internal class EditorUtils
 {
 
-    private static readonly Type[] TrackItemTypes = new[]
-    {
-        typeof(TrackItemFlag),
-        typeof(TrackItemKillDroneTrigger),
-        typeof(TrackItemShowTextTrigger),
-        typeof(TrackItemPlaySoundTrigger),
-        typeof(TrackItemRepairPropellersTrigger),
-        typeof(TrackItemChargeBatteryTrigger),
-        typeof(TrackItemFlexibleCheckpointTrigger),
-    };
+    // The game's own names for these differ between Liftoff 1.x and 2.0 (see GameCompat).
+    private static readonly Type[] TrackItemTypes = GameCompat.TrackItemTypes;
 
     // Cache of every track-item flag in the scene. FindAllFlags does 7 whole-scene FindObjectsOfType
     // sweeps, and it's called on the group-move capture path once per move gesture — a slow drag with

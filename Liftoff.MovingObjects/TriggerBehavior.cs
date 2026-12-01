@@ -1,3 +1,4 @@
+using Liftoff.MovingObjects.Utils;
 using System.Linq;
 using System.Reflection;
 using BepInEx.Logging;
@@ -61,11 +62,11 @@ internal class TriggerBehavior : MonoBehaviour
     public float routeSpeedThreshold;
 
     public bool playSoundOnTrigger;
-    private TrackItemPlaySoundTrigger[] _soundTriggers;
+    private Component[] _soundTriggers;
 
-    // PlaySoundFile is non-public on the native item, so it's driven by reflection.
-    private static readonly MethodInfo PlaySoundMethod = typeof(TrackItemPlaySoundTrigger)
-        .GetMethod("PlaySoundFile", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+    // The native sound item (TrackItemPlaySoundTrigger in 1.x, TrackItemSoundTrigger in 2.0) and its
+    // PlaySoundFile, driven by reflection (see GameCompat).
+    private static readonly MethodInfo PlaySoundMethod = GameCompat.PlaySoundFile;
 
     private bool _hasFiredOnce;
     private float _cooldownUntil;
@@ -86,8 +87,8 @@ internal class TriggerBehavior : MonoBehaviour
 
         // Sound-on-trigger reuses the same name matching: give a native TrackItemPlaySoundTrigger
         // a trigger Name equal to this entrance's Target and its configured sound plays on pass.
-        if (playSoundOnTrigger)
-            _soundTriggers = targetTriggers.Select(t => t.GetComponent<TrackItemPlaySoundTrigger>())
+        if (playSoundOnTrigger && GameCompat.SoundTrigger != null)
+            _soundTriggers = targetTriggers.Select(t => t.GetComponent(GameCompat.SoundTrigger))
                 .Where(p => p != null).ToArray();
 
         Log.LogDebug(

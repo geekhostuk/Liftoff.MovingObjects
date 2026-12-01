@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Configuration;
@@ -56,6 +57,16 @@ public sealed partial class Plugin : BaseUnityPlugin
 
         try { _harmony = Harmony.CreateAndPatchAll(typeof(Plugin)); }
         catch (System.Exception ex) { Log.LogError($"Harmony.CreateAndPatchAll failed: {ex}"); }
+
+        // What Liftoff 1.x and 2.0 call differently is patched by name, each on its own (GameCompat).
+        try
+        {
+            _harmony ??= new Harmony(PluginInfo.PLUGIN_GUID);
+            GameCompat.Install(_harmony,
+                AccessTools.Method(typeof(Plugin), nameof(ShowTextOnDroneEnter)),
+                AccessTools.Method(typeof(Plugin), nameof(InvalidateFlags)));
+        }
+        catch (System.Exception ex) { Log.LogError($"GameCompat.Install failed: {ex}"); }
 
         // On by default. The section/key differ from the old "[Experimental] SpectatorAnimationSync"
         // deliberately: a previous build wrote that key as false into everyone's config, and merely
@@ -123,9 +134,9 @@ public sealed partial class Plugin : BaseUnityPlugin
     // skip the game's default show. Left at 0, the game's default behaviour is untouched. Patched by
     // name only — there is a single OnDroneEnter overload, and its drone parameter is an obfuscated
     // (unnameable) type. Wrapped defensively: on any failure we fall back to the game's own display.
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(TrackItemShowTextTrigger), "OnDroneEnter")]
-    private static bool ShowTextOnDroneEnter(TrackItemShowTextTrigger __instance)
+    // Patched by name (GameCompat): the item is TrackItemShowTextTrigger in 1.x and
+    // TrackItemTextTrigger in 2.0, where the text is on the blueprint, not a separate action.
+    private static bool ShowTextOnDroneEnter(Component __instance)
     {
         try
         {
@@ -134,8 +145,9 @@ public sealed partial class Plugin : BaseUnityPlugin
             if (seconds <= 0f)
                 return true; // no custom duration → let the game show its default message
 
-            var action = ReflectionUtils.GetPrivateFieldValueByType<ShowTextTrackItemAction>(__instance);
-            var text = action?.displayText;
+            var text = blueprint.GetType().GetField("displayText")?.GetValue(blueprint) as string;
+            if (string.IsNullOrEmpty(text))
+                text = ReflectionUtils.GetPrivateFieldValueByType<ShowTextTrackItemAction>(__instance)?.displayText;
             if (string.IsNullOrEmpty(text))
                 return true;
 
@@ -152,13 +164,9 @@ public sealed partial class Plugin : BaseUnityPlugin
     // Flag-cache chokepoints. Every add and remove of a track item passes through these two, so they
     // keep EditorUtils.FindAllFlags honest in both builds; the editor's undo capture hooks the same
     // methods separately (Plugin.Editor.cs).
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(TrackEditor), "AssignIDToTrackItem")]
-    private static void InvalidateFlagsOnAdd() => EditorUtils.InvalidateFlagsCache();
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(TrackEditor), "RemoveTrackItem")]
-    private static void InvalidateFlagsOnRemove() => EditorUtils.InvalidateFlagsCache();
+    // Patched by name on 1.x's TrackEditor (GameCompat): 2.0 has none, and the race build rescans
+    // the items on every reset anyway.
+    private static void InvalidateFlags() => EditorUtils.InvalidateFlagsCache();
 
     // Drone-reset hooks were originally a Harmony patch on FlightManager.ResetDroneRoutine.
     // That coroutine still exists in the current Assembly-CSharp.dll but is dead code: the
@@ -364,10 +372,13 @@ public sealed partial class Plugin : BaseUnityPlugin
     // real ids start at 1). Position is quantized to 1mm first: it is stored as a float and a track
     // file round-trips through text, so hashing the raw bits would risk two clients disagreeing on
     // the last digit and desyncing the very objects this is meant to align.
+    // (2.0's instanceID is a string: a 1.x track's ids read as the same numbers, and 2.0's own are
+    // hashed. See GameCompat.IdSeed.)
     internal static int PhaseSeed(TrackBlueprint blueprint)
     {
-        if (blueprint.instanceID != 0)
-            return blueprint.instanceID;
+        var seed = GameCompat.IdSeed(blueprint);
+        if (seed != 0)
+            return seed;
 
         var pos = blueprint.position;
         var x = Mathf.RoundToInt(pos.x * 1000f);
@@ -393,7 +404,7 @@ public sealed partial class Plugin : BaseUnityPlugin
         // in-place effect (boost/brake gate, wind volume) that has no target.
         if (!string.IsNullOrEmpty(options.triggerTarget) || options.boostEnabled || options.windEnabled)
         {
-            var checkpointTrigger = flag.gameObject.transform.Find("CheckpointTrigger");
+            var checkpointTrigger = GameCompat.TriggerCollider(flag);
             if (checkpointTrigger != null && checkpointTrigger.gameObject.GetComponent<TriggerBehavior>() == null)
             {
                 var trigger = checkpointTrigger.gameObject.AddComponent<TriggerBehavior>();

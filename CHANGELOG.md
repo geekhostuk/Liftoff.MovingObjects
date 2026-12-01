@@ -19,6 +19,41 @@ upgrade.
 Planned and proposed work lives in [`ideas.md`](ideas.md) — a backlog grouped by system, each entry
 tagged with a status and effort estimate.
 
+## [1.4.0] - 2026-12-01
+
+### Added
+- **The race build flies Moving Objects tracks on Liftoff 2.0 as well as 1.x, from one DLL.**
+  Built against 1.x; what 2.0 calls differently is looked up by name when the game runs
+  (`Utils/GameCompat.cs`). Flown on 2.0's release candidate (experimental build 26998095) with the
+  MovingObjects Test playlist: moving and spinning objects, portals, boosts, and a timed lap of
+  Funhouse II.
+  - **Item types:** 2.0 renamed its trigger items (`TrackItemShowTextTrigger` became
+    `TrackItemTextTrigger`, `TrackItemPlaySoundTrigger` `TrackItemSoundTrigger`, and so on) and
+    dropped the old ones. The Show Text and editor hooks are patched by name, each on its own, so
+    one missing never stops the rest (1.3.13's single patch-all failed outright on 2.0, and nothing
+    moved).
+  - **`instanceID` is a string in 2.0.** A 1.x track's ids read as the same numbers, so the
+    randomized-phase seed is unchanged; 2.0's own ids are hashed the same way on every client.
+  - **2.0 builds a level from copies of the track's blueprints,** through one helper that copies
+    only the fields it knows. The `mo_*` fields are now copied with them; before, a level had no
+    Moving Objects data on most items.
+  - **2.0 upgrades a 1.x track as it loads it,** building a new blueprint for every trigger and
+    resizable checkpoint. The `mo_*` fields are carried across to the new blueprint.
+  - **Static batching:** 2.0's loader static-batches every item whose prefab is static, which
+    bakes its mesh in place. Items that move (an animation, spin, orbit, physics, or a group) are
+    kept out of the batch, so what's drawn moves with them.
+  - **Portals, boosts and wind** find their trigger collider on 2.0's checkpoints (a
+    `triggerShape` field there, a `CheckpointTrigger` child in 1.x).
+- **`PatchHelper linkcheck <plugin.dll> <Assembly-CSharp.dll> [<Managed folder>]`:** whether a
+  build will link against a given Liftoff. Every type, field and method the plugin uses in the
+  game's assemblies (Assembly-CSharp, Photon, Unity's modules) is looked up there by name and
+  signature. 1.3.13 shows 7 breaks against 2.0; 1.4.0 none, against 2.0 or 1.x.
+
+### Notes
+- The full build, with the track editor, is still for Liftoff 1.x only: 2.0 replaced the editor
+  it extends.
+- On this PC `PatchHelper` (net10.0) needs `DOTNET_ROLL_FORWARD=Major` to run on .NET 11.
+
 ## [1.3.13] - 2026-10-29
 
 ### Fixed
