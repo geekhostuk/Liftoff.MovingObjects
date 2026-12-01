@@ -54,7 +54,8 @@ tagged with a status and effort estimate.
   existing Moving Objects tracks. The editor works only on Liftoff 1.x, whose track editor 2.0
   replaced, and is no longer developed. To build tracks, use the
   [JMT Track Builder](https://builder.jmtfpv.com).
-- On this PC `PatchHelper` (net10.0) needs `DOTNET_ROLL_FORWARD=Major` to run on .NET 11.
+- `PatchHelper` targets .NET 10; with only a newer SDK installed, run it with
+  `DOTNET_ROLL_FORWARD=Major`.
 
 ## [1.3.13] - 2026-10-29
 
