@@ -33,8 +33,9 @@ without it.
 
 ## Install
 
-**Flying with JMT FPV?** The [JMT FPV app](https://jmtfpv.com/install) installs and updates this
-mod for you. Nothing else to do.
+**Flying with JMT FPV?** The JMT FPV app installs and updates this mod for you. Get the app from
+[jmtfpv.com/downloads](https://jmtfpv.com/downloads), which also has the mod on its own if you'd
+rather install it by hand.
 
 To install it by hand:
 

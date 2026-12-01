@@ -6,21 +6,9 @@
 > [JMT Track Builder](https://builder.jmtfpv.com).** This guide stays as a reference for what each
 > Moving Objects feature does in flight.
 
-This guide covers every feature of the mod and how to use it, for **track authors**. If you only
-want to *fly* maps that use moving objects, you just need the mod installed (see
-[Installation](#installation)) — everything below is for building.
-
-> **Status (v1.3.9).** This is the stable 1.3.x line: the core animation / physics / trigger paths and
-> the editor/item-spawn features (Select-all, Duplicate/Array/Copy-Paste/Mirror/Stamps, grouping,
-> sound-on-trigger, hazard-on-contact) are confirmed working in-game. Since v1.3.0 the line has added
-> an **editor performance fix** for large maps and **spectator sync on by default** (v1.3.9),
-> **editor-wide Undo / Redo** (v1.3.8), **author-set Show-Text durations** and a **mod-version
-> compatibility gate** (v1.3.7), and a run of editor fixes (v1.3.1–v1.3.6 — group highlighting, rigid
-> group scaling, one-row step buttons, faster scrolling, keeping arrow keys inside focused text fields,
-> the ghost-highlight cleanup, and clearing the gizmo after an F9 delete). As of v1.3.6 the old
-> hold-Alt arrow-key gizmo nudge has been removed — arrow keys just fly the editor camera now.
-> Multiplayer spectator sync is now **on by default**. Full history is in the
-> [changelog](CHANGELOG.md). Please report anything that misbehaves.
+Each section below describes a Moving Objects feature: what it does in flight, and how it was set up
+in the old editor. To fly maps that use them, you only need the mod installed (see
+[Installation](#installation)).
 
 ---
 
@@ -50,11 +38,15 @@ want to *fly* maps that use moving objects, you just need the mod installed (see
 
 ## Installation
 
+With the [JMT FPV app](https://jmtfpv.com/downloads), the mod is installed and kept up to date for
+you. To install it by hand:
+
 1. Install **BepInEx 5** (the 64-bit Mono build of BepInEx 5.4.x) into your Liftoff folder.
-2. Unzip the release so `BepInEx/plugins/Liftoff.MovingObjects.dll` and
-   `BepInEx/patchers/Liftoff.MovingObjects.Patcher.dll` sit inside the game's existing `BepInEx`
-   folder.
-3. Launch Liftoff. Maps that use these features **must be flown with the mod installed** — without
+2. Download `Liftoff.MovingObjects-Race-<version>.zip` from the
+   [latest release](https://github.com/geekhostuk/Liftoff.MovingObjects/releases/latest) and unzip
+   it so `BepInEx/plugins/Liftoff.MovingObjects.dll` and
+   `BepInEx/patchers/Liftoff.MovingObjects.Patcher.dll` sit inside the game's `BepInEx` folder.
+3. Launch Liftoff. Maps that use these features **must be flown with the mod installed**: without
    it the maps load but nothing moves.
 
 ---
