@@ -69,8 +69,16 @@ public static class LinkCheck
             return types.TryGetValue(t.FullName, out var def) ? def : null;
         }
 
-        // A signature's type as text, comparable across the two assemblies.
-        string Sig(TypeReference t) => t.FullName;
+        // A signature's type as text, comparable across the two assemblies. A generic parameter is
+        // named by its position: a call says Invoke(!0) where the definition says Invoke(T0).
+        string Sig(TypeReference t) => t switch
+        {
+            GenericParameter g => (g.Type == GenericParameterType.Type ? "!" : "!!") + g.Position,
+            GenericInstanceType i => i.ElementType.FullName + "<" + string.Join(",", i.GenericArguments.Select(Sig)) + ">",
+            ArrayType a => Sig(a.ElementType) + "[]",
+            ByReferenceType r => Sig(r.ElementType) + "&",
+            _ => t.FullName,
+        };
 
         foreach (var t in plugin.MainModule.GetTypeReferences().Where(FromGame))
             if (Find(t) == null)

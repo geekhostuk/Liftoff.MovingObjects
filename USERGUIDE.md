@@ -1,5 +1,11 @@
 # Liftoff MovingObjects — User Guide
 
+> **The track editor described here is retired.** From 1.4.0 the mod only plays existing Moving
+> Objects tracks (on Liftoff 1.x and 2.0); its editor no longer works and is no longer developed,
+> because Liftoff 2.0 replaced the game's editor it was built on. **To build tracks, use the
+> [JMT Track Builder](https://builder.jmtfpv.com).** This guide stays as a reference for what each
+> Moving Objects feature does in flight.
+
 This guide covers every feature of the mod and how to use it, for **track authors**. If you only
 want to *fly* maps that use moving objects, you just need the mod installed (see
 [Installation](#installation)) — everything below is for building.

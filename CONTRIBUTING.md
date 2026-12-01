@@ -82,13 +82,21 @@ The script:
 1. Bump `<Version>` in `Liftoff.MovingObjects/Liftoff.MovingObjects.csproj` and add the
    `CHANGELOG.md` section.
 2. Commit, tag `v<version>`, push both, and check out the tag.
-3. `scripts/release.sh --publish` (Linux, with Liftoff installed; `LIFTOFF_DIR` overrides the path).
-   It builds the patcher, the full plugin and the race plugin, packages
-   `Liftoff.MovingObjects-<version>.zip` and `Liftoff.MovingObjects-Race-<version>.zip`, then:
-   - creates the GitHub release with both zips (`gh` must be signed in), and
-   - publishes the race zip on the JMT site as product `movingobjects`, file
-     `Liftoff.MovingObjects-Race.zip`, which is where Liftoff Control installs it from. That needs a
-     JMT release key in `JMT_RELEASE_TOKEN` or the workspace `.env`.
+3. `scripts/release.sh --publish` (with Liftoff **1.x** installed, or `LIFTOFF_DIR` pointing at a
+   copy of it: the plugin compiles against 1.x and runs on 2.0 too). It builds the patcher and the
+   race plugin, packages `Liftoff.MovingObjects-Race-<version>.zip`, then:
+   - creates the GitHub release with it (`gh` must be signed in, with this fork as its default
+     repo: `gh repo set-default geekhostuk/Liftoff.MovingObjects`), and
+   - publishes it on the JMT site as product `movingobjects`, file `Liftoff.MovingObjects-Race.zip`,
+     which is where the JMT FPV app installs it from. That needs a JMT release key in
+     `JMT_RELEASE_TOKEN` or the workspace `.env`, and the release signing key.
+4. Before publishing, check the build links on both games with `PatchHelper linkcheck` (see the
+   README): against a patched 1.x `Assembly-CSharp.dll` and its `Managed` folder, and the same for
+   2.0.
+
+From 1.4.0 only the race build is released. The full build with the track editor (the `Release`
+configuration) still compiles for Liftoff 1.x but is retired: Liftoff 2.0 replaced the editor it
+extends. Track authors are pointed at the [JMT Track Builder](https://builder.jmtfpv.com).
 
 Without `--publish` it only builds and packages, so it's also the way to check both builds compile.
 
