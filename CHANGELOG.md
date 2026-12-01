@@ -50,8 +50,10 @@ tagged with a status and effort estimate.
   signature. 1.3.13 shows 7 breaks against 2.0; 1.4.0 none, against 2.0 or 1.x.
 
 ### Notes
-- The full build, with the track editor, is still for Liftoff 1.x only: 2.0 replaced the editor
-  it extends.
+- **The track editor is retired.** From 1.4.0 only the race build is released: the mod plays
+  existing Moving Objects tracks. The editor works only on Liftoff 1.x, whose track editor 2.0
+  replaced, and is no longer developed. To build tracks, use the
+  [JMT Track Builder](https://builder.jmtfpv.com).
 - On this PC `PatchHelper` (net10.0) needs `DOTNET_ROLL_FORWARD=Major` to run on .NET 11.
 
 ## [1.3.13] - 2026-10-29
