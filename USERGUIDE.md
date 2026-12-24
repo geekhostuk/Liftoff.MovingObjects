@@ -148,7 +148,11 @@ grouping.
 3. **Preview** with the **Play** button (spawns a temporary copy that runs the animation).
 
 The object starts at its **authored pose** (where you placed it) and interpolates from there
-through each step in order, then loops.
+through each step in order, then loops. Each later loop starts from where the last one ended, not
+from the authored pose. A step with a **time of 0** is a jump, and its delay is ignored.
+
+Every object starts at the same moment, when the drone is ready to fly, and again after every reset.
+Where it is depends only on the time since then, so it's the same on every PC.
 
 ### Editing steps (non-destructive)
 Each step row has buttons:
@@ -165,14 +169,14 @@ You can also edit the **time** and **delay** fields directly. New steps are crea
 
 | Control | What it does |
 |---------|--------------|
-| **Teleport to start** | Snap instantly to step 0 instead of gliding into it on the first pass. |
-| **Warmup** (s) | One-time delay before the outbound pass each loop (a dwell at the start). |
+| **Teleport to start** | Jump to the first step instead of gliding into it, at the start of every loop. |
+| **Warmup** (s) | Wait before the outbound pass, every loop (a dwell at the start). |
 | **Repeats** | Number of loops; **0 = infinite**. |
 | **Trigger action** | `Restart` (a trigger (re)starts it; the object stays dormant until fired) or `Stop` (the object auto-plays from load and a trigger freezes it in place). |
 | **Easing** | Curve for each step's motion: `Linear` (default), `SmoothStep`, `EaseIn`, `EaseOut`, `EaseInOut`. Makes pendulums/elevators/doors look natural. |
-| **Ping-pong** | After the forward pass, retrace the waypoints back to the start — author half an animation, get the return for free. One there-and-back counts as one repeat. |
+| **Ping-pong** | After the forward pass, retrace the waypoints back to the **first step** — author half an animation, get the return for free. One there-and-back counts as one repeat. It needs at least two steps: the placed pose isn't one, so give it a first step (time 0) at the placed pose to have the object come all the way back. |
 | **Phase offset** (s) + **Randomize phase** | One-time start delay so a field of identical objects desyncs instead of moving in lockstep. Randomize gives each object its own delay in `[0, phase offset]`, derived from the object itself — so it's the same scatter on every player's PC, and the same after every reset, rather than a fresh roll each time. |
-| **Kill drone on contact** | Turns the moving object into a hazard — touching it crashes the drone. |
+| **Kill drone on contact** | Turns the moving object into a hazard — touching it crashes the drone. On a checkpoint, flying through the opening is safe; hitting the frame isn't. |
 
 ### Procedural motion (no keyframes needed)
 These run continuously and don't need a step list (if either is on, the step list is ignored):
@@ -207,8 +211,8 @@ A physics object starts frozen (kinematic), then goes dynamic and falls under gr
 | **Time** (Physics time) | How long it stays dynamic before resetting; **0 = run once and never reset**. |
 | **Delay** (Physics delay) | Wait before it goes dynamic each cycle. |
 | **Warmup** (Physics warmup) | One-time wait before the first cycle. |
-| **Launch impulse X/Y/Z** | A one-shot velocity kick applied the instant it goes dynamic, in the object's **local** space — catapults, popcorn hazards. |
-| **Launch torque X/Y/Z** | A one-shot spin kick, local space. |
+| **Launch impulse X/Y/Z** | A one-shot kick applied the instant it goes dynamic, in the object's **local** space — catapults, popcorn hazards. The launch speed (m/s) is the impulse divided by the **Mass**, so it needs a mass: with mass 0 nothing happens. |
+| **Launch torque X/Y/Z** | A one-shot spin kick, local space. Needs a mass too. |
 | **Override gravity** | Enable custom gravity. When on, **Gravity scale (1 = normal)** applies: `0` = floats in place, `<1` = floaty, `>1` = heavy, `<0` = anti-gravity (rises). |
 | **Linear drag** / **Angular drag** | Air resistance; only applied when > 0 (0 keeps the game defaults). Floaty balloons, slow-settling banners. |
 | **Mass** (0 = immovable) | `0` (or ≤ 0) keeps the object effectively immovable (the drone can't shove it); a value > 0 makes it a movable body. |
@@ -247,6 +251,11 @@ teleport routing controls only appear on **checkpoint** items; any item can carr
 - **Cooldown (s)** — minimum time before it can fire again.
 
 ### Routing (when several exit markers share a Name)
+The markers are taken in the order of their numbers in the track, which is the order they were placed
+in on Liftoff 1.x and in the JMT Track Builder. An item placed in Liftoff 2.0's own editor has a random
+id instead: those come after the numbered ones, in an order that's the same on every PC but isn't the
+one they were placed in.
+
 - **Sequential targets** — cycle through the markers in order (predictable multi-exit portals)
   instead of the default random pick.
 - **Route by speed** + **Route threshold (km/h)** — below the threshold take the first marker,
@@ -288,7 +297,8 @@ arms, debris clusters).
    an existing group selects the **whole group** (it turns pink) as one real selection.
 3. Press **Ctrl+G** to group them (Ctrl+G again on a grouped object ungroups it).
 4. Put the animation/physics config on the **group root** (the object you author the motion on);
-   the rest follow it.
+   the rest follow it. If several members have motion, the first in the track drives them all and the
+   others' motion is ignored.
 
 **Editing membership without rebuilding:** with a group (or any item) selected, **Shift +
 Middle-click** a loose object to **add** it to the group, or Shift+MMB a current member to
@@ -396,6 +406,8 @@ It's on by default; set it to `false` only if a session misbehaves.
 
 Known limitations while it's on:
 
+- A pilot's objects start when their reset ends, which your PC isn't told: it allows the time its own
+  last reset took, or 0.6 s. Someone on 1.4.0 or older starts theirs earlier, so you'll see them late.
 - Objects re-align on the watched pilot's **reset**, so if you start spectating someone mid-lap they
   stay out of step until their next reset.
 - Objects set to **wait for a trigger** still won't start for a spectator: the game gives a
@@ -442,18 +454,18 @@ values shown; `·` separates fields on one line. Tune the numbers to taste — t
 
 Place the object at **one extreme** (this authored pose is the start). Then:
 
-`Type: Animation` · add **one step** at the **opposite extreme** (`time ≈ 1.5`) · `Easing: EaseInOut` · `Ping-pong: on` · `Repeats: 0`
+`Type: Animation` · step 1 at the **placed pose** (`time: 0`) · step 2 at the **opposite extreme** (`time ≈ 1.5`) · `Easing: EaseInOut` · `Ping-pong: on` · `Repeats: 0`
 
-**Why:** ping-pong retraces the single hop, so it swings extreme→extreme→extreme forever; EaseInOut slows it at both ends like a real pendulum. Shorter `time` = faster swing.
+**Why:** ping-pong goes back to the first step, so there has to be one at the start (with a single step it swings across once and stays there). It then swings extreme→extreme→extreme forever; EaseInOut slows it at both ends like a real pendulum. Shorter `time` = faster swing.
 
 #### Elevator / rising platform
 > A lift that rises, dwells, and returns, forever.
 
 Place the platform at the **bottom**. Then:
 
-`Type: Animation` · add **one step** at the **top** (`time ≈ 2`) · `Easing: SmoothStep` · `Ping-pong: on` · `Warmup: 1.5` · `Repeats: 0`
+`Type: Animation` · step 1 at the **bottom**, where it's placed (`time: 0`) · step 2 at the **top** (`time ≈ 2`, `delay: 1.5`) · `Easing: SmoothStep` · `Ping-pong: on` · `Repeats: 0`
 
-**Tune:** Warmup adds a one-time dwell at the bottom each loop; add a per-step **Delay** on the top step to dwell at the top too.
+**Why:** the delay on step 2 is used in both directions, so it waits 1.5 s at the bottom and 1.5 s at the top. For a longer wait at the bottom only, add a **Warmup**: it comes before every trip up.
 
 #### Timed gap-filler platform
 > A sliding platform you line up to open/close a gap at a precise moment.
@@ -511,14 +523,14 @@ Author the motion once, then Array/paste copies (see construction recipes). On e
 #### Catapult / launch pad
 > An object flung upward the instant it activates.
 
-`Type: Physics` · `Launch impulse X/Y/Z: 0, 8, 0` · `Delay: 0`
+`Type: Physics` · `Mass: 1` · `Launch impulse X/Y/Z: 0, 8, 0` · `Delay: 0`
 
-**Note:** impulse is in **local space**, so it follows the object's orientation — tilt the object to aim the launch. Bigger Y = higher throw.
+**Note:** the launch speed is the impulse divided by the mass: 8 m/s here, about 3.3 m high. With mass 0 (immovable) it never launches. The impulse is in **local space**, so it follows the object's orientation — tilt the object to aim the launch. Bigger Y = higher throw.
 
 #### Popcorn / erupting hazard
 > Debris that bursts upward, tumbling, and kills on contact.
 
-`Type: Physics` · `Launch impulse X/Y/Z: 0, 6, 0` · `Launch torque X/Y/Z: 2, 1, 0` · `Kill drone on contact: on`
+`Type: Physics` · `Mass: 1` · `Launch impulse X/Y/Z: 0, 6, 0` · `Launch torque X/Y/Z: 2, 1, 0` · `Kill drone on contact: on`
 
 **Tune:** vary impulse/torque per copy so a cluster erupts chaotically.
 
@@ -714,12 +726,12 @@ Two tools in the Placement utils window help you catch problems before flying:
 ### Animation options
 | Option | Type | Notes |
 |--------|------|-------|
-| Teleport to start | bool | Snap to step 0 on first pass |
+| Teleport to start | bool | Jump to the first step at the start of every loop |
 | Warmup | float (s) | Once per loop (outbound only) |
 | Repeats | int | 0 = infinite |
 | Trigger action | Restart / Stop | Restart = dormant until fired; Stop = runs from load, trigger freezes it |
 | Easing | enum | Linear / SmoothStep / EaseIn / EaseOut / EaseInOut |
-| Ping-pong | bool | Retrace back to start; there-and-back = one repeat |
+| Ping-pong | bool | Retrace back to the first step; needs two steps; there-and-back = one repeat |
 | Spinner | bool + axis + speed(deg/s) | Continuous rotation; zero axis = yaw |
 | Orbit | bool + radius(m) + speed(deg/s) + axis + face-path | Continuous circular path; placed pos is on the circle |
 | Phase offset | float (s) + randomize | One-time desync delay in [0, offset] |
@@ -729,7 +741,7 @@ Two tools in the Placement utils window help you catch problems before flying:
 | Option | Type | Notes |
 |--------|------|-------|
 | Time / Delay / Warmup | float (s) | Time 0 = run once, never resets |
-| Launch impulse / torque | vector (local) | One-shot on going dynamic |
+| Launch impulse / torque | vector (local) | One-shot on going dynamic; speed = impulse / mass, so it needs a mass |
 | Override gravity + gravity scale | bool + float | 1 = normal, 0 = float, <0 = anti-grav |
 | Linear / angular drag | float | Applied only when > 0 |
 | Mass | float (kg) | 0 = immovable; > 0 = movable body |
@@ -743,7 +755,7 @@ Two tools in the Placement utils window help you catch problems before flying:
 | Teleport | bool | Move drone to exit marker |
 | Seamless teleport + Exit speed | bool + float(km/h) | Portal momentum; exit 0 = keep speed |
 | Trigger once / Cooldown | bool / float(s) | Re-fire control |
-| Sequential targets | bool | Cycle exit markers in order |
+| Sequential targets | bool | Cycle exit markers in the track's order |
 | Route by speed + threshold | bool + float(km/h) | Speed-gated routing (below→first, ≥→second) |
 | Boost / brake + multiplier / target speed | bool + float / float(km/h) | In-place speed rescale; target speed wins when >0 |
 | Wind / force + vector + mode + local | bool + vector + Force/Acceleration + bool | Continuous force inside the volume |

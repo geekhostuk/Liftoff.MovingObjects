@@ -19,6 +19,57 @@ upgrade.
 Planned and proposed work lives in [`ideas.md`](ideas.md) — a backlog grouped by system, each entry
 tagged with a status and effort estimate.
 
+## [1.5.0] - 2026-12-24
+
+Tested outside the game and not yet flown by a pilot. Tracks, and the version stamped on them, are
+unchanged: a track made for 1.5.0 still flies on 1.3.6 and later, with the old timing.
+
+### Changed
+- **Objects run off one clock.** Where an object is comes from the seconds since it started, worked
+  out on every physics step. Before, each timed step ended a frame or so late and the time was never
+  made up, so a four-second loop took about 4.07 s at 60 fps, a little less at a higher frame rate, and
+  drifted from what its author drew. Now it takes four seconds on every PC. Spin and orbit work the
+  same way and look the same. A track tuned by eye to the old timing will be very slightly out.
+- **Instant steps place an object instead of moving it there.** Moving it told the game's physics it
+  had crossed the gap in one step, which could fling a drone at the far end. Several in a row all
+  happen at once; before, each showed for a frame.
+- **Objects start when the drone does.** After a reset they go back at once, as before, but they start
+  over at the end of the reset, not its beginning. A door at the first gate is now at the same point of
+  its swing after every reset as it was on the first flight.
+- **Spectating follows that.** The watched pilot's objects start when their reset should be over: as
+  long as this PC's own last one took, or 0.6 s. Watching someone who is still on 1.4.0, they'll be
+  late by that much.
+- **"First" and "second" now mean the order in the track.** With several exits of the same name
+  (route by speed, sequential) or several members of a group that could drive it, the order was
+  whatever the game listed them in. It's now the items' numbers in the track, which is the order they
+  were placed in on Liftoff 1.x and in the JMT Track Builder. **On some tracks the first and second
+  exit will swap.** Items placed in Liftoff 2.0's own editor have random ids instead of numbers: their
+  order is the same on every PC, but isn't the order they were placed in.
+- **A physics object with a time below 0 is never put back,** the same as 0. One that starts over is
+  launched along the direction it was placed in, not the one it had tumbled to.
+
+### Fixed
+- **An item with steps but no options no longer stops the drone.** It threw during the drone reset,
+  and the drone never came back. Such an item (a track file edited by hand, or made by another tool)
+  now plays with every option at its default, and any other item that fails is named in the log and
+  left out while the rest carry on. The JMT Track Builder repairs these when it exports a track.
+- **A thin trigger fires once a pass.** It was ready to fire again as soon as any part of the drone had
+  left it, so a drone still on its way through could set it off twice: two boosts, or two hops of a
+  sequential portal. Now the whole drone has to be clear of it first.
+- **Kill on contact leaves a checkpoint's opening alone.** A moving gate with it on crashed a drone that
+  flew through cleanly. Hitting its frame still does.
+
+### Docs
+- `USERGUIDE.md`: the pendulum and elevator recipes never came back, as ping-pong needs a step at each
+  end; the catapult and popcorn recipes never launched, as they had no mass. Warmup is once a loop.
+
+### For developers
+- `tools/MotionCheck` checks the motion, order and trigger rules without the game, against
+  `motion_cases.json`, which the JMT Track Builder's preview is tested on too.
+- `scripts/release.sh` runs it, and `PatchHelper linkcheck` against both games, before it packages
+  anything; refuses a `LIFTOFF_DIR` that isn't Liftoff 1.x; and needs neither `zip` nor `sha256sum`.
+- `PatchHelper` runs on .NET 10 or later without `DOTNET_ROLL_FORWARD`.
+
 ## [1.4.0] - 2026-12-01
 
 ### Added

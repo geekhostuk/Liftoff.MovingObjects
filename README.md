@@ -78,7 +78,7 @@ For the original project, or an issue with the design rather than this fork's up
 ## Building from source
 
 Only needed if you're changing the mod or rebuilding it for a newer game version. It needs the
-**.NET SDK 10** (or newer, with `DOTNET_ROLL_FORWARD=Major`) and Liftoff installed through Steam:
+**.NET SDK 10** (or newer) and Liftoff installed through Steam:
 
 ```powershell
 ./build.ps1 -Configuration Race            # build the mod
