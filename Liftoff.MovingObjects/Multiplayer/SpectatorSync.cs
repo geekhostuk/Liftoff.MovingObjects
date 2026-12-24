@@ -452,13 +452,30 @@ internal static class SpectatorSync
         }
     }
 
+    // Their objects go back now and start when their drone does: at the end of their reset, which
+    // nothing tells us, so a little after its beginning. A new reset replaces one still waiting.
     private static void RequestResync()
     {
         EnsurePump();
-        if (_pump != null)
-            _pump.Pending = true;
-        else
-            Resync(); // No pump (shouldn't happen) — better a same-frame resync than none.
+        _pump.RestPending = true;
+        _pump.BeginAt = Time.unscaledTime + ResetSeconds();
+    }
+
+    // How long the watched pilot's reset will take: what this PC's own last one did, if that's
+    // believable. Without one, the two quarter-second fades and a drone to build.
+    private static float ResetSeconds()
+    {
+        var own = Plugin.LastResetSeconds;
+        return own >= 0.3f && own <= 3f ? own : 0.6f;
+    }
+
+    // Our own drone is resetting: its events do all this from here.
+    internal static void Cancel()
+    {
+        if (_pump == null)
+            return;
+        _pump.RestPending = false;
+        _pump.BeginAt = float.PositiveInfinity;
     }
 
     private static void EnsurePump()
@@ -471,22 +488,27 @@ internal static class SpectatorSync
         _pump = go.AddComponent<SyncPump>();
     }
 
-    private static void Resync()
-    {
-        Plugin.RunDroneResetStart();
-        Plugin.RunDroneResetDone();
-    }
-
     private sealed class SyncPump : MonoBehaviour
     {
-        internal bool Pending;
+        internal bool RestPending;
+        internal float BeginAt = float.PositiveInfinity;
 
         private void LateUpdate()
         {
-            if (!Pending)
+            if (RestPending)
+            {
+                RestPending = false;
+                Plugin.RunDroneResetStart();
+            }
+
+            if (Time.unscaledTime < BeginAt)
                 return;
-            Pending = false;
-            Resync();
+            BeginAt = float.PositiveInfinity;
+
+            // Back in the air ourselves by now: our own reset starts them, and starting them here
+            // would put them out for our lap.
+            if (IsSpectating())
+                Plugin.RunDroneResetDone();
         }
     }
 }

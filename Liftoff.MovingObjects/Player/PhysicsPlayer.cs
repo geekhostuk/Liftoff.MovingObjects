@@ -1,20 +1,45 @@
-﻿using System.Collections;
 using UnityEngine;
 
 namespace Liftoff.MovingObjects.Player;
 
-internal sealed class PhysicsPlayer : MonoBehaviour
+// Drops or launches an object under physics, and puts it back. When it's held and when it's loose is
+// worked out by Motion.PhysicsDrop from the seconds since it started; what it does while loose is the
+// game's physics.
+internal sealed class PhysicsPlayer : MonoBehaviour, IMotionPlayer
 {
     private Vector3 _initPosition;
     private Quaternion _initRotation;
-    private Coroutine _physicsCoroutine;
     private Rigidbody _rigidBody;
+
+    private bool _running;
+    private double _startTime;
+    private long _drop = -1; // the drop it's on, -1 while it's held
 
     public MO_AnimationOptions options;
     public bool waitForTrigger;
 
+    // As AnimationPlayer's.
+    public bool startsItself = true;
+
+    public bool WaitsForTrigger => waitForTrigger;
+    public bool Running => _running;
+    public double StartTime => _startTime;
+    public long Drop => _drop;
+
     private void Start()
     {
+        EnsureInitialized();
+
+        if (startsItself && !waitForTrigger && !_running)
+            Begin(Time.timeAsDouble);
+    }
+
+    // Idempotent: a reset or a trigger can come before Unity calls Start.
+    private void EnsureInitialized()
+    {
+        if (_rigidBody != null)
+            return;
+
         _initPosition = transform.position;
         _initRotation = transform.rotation;
 
@@ -35,56 +60,47 @@ internal sealed class PhysicsPlayer : MonoBehaviour
         // 0 (float in place), < 1 (floaty), > 1 (heavy) or < 0 (anti-gravity) all work.
         if (options.overrideGravity)
             _rigidBody.useGravity = false;
-
-        if (!waitForTrigger)
-            Restart();
     }
 
     private void FixedUpdate()
     {
-        if (!options.overrideGravity || _rigidBody == null || _rigidBody.isKinematic)
+        if (_rigidBody == null)
             return;
+
+        if (_running)
+        {
+            var drop = Motion.PhysicsDrop(Time.fixedTimeAsDouble - _startTime, options.simulatePhysicsWarmupDelay,
+                options.simulatePhysicsDelay, options.simulatePhysicsTime, waitForTrigger);
+            if (drop != _drop)
+            {
+                PutBack();
+                _drop = drop;
+                if (drop >= 0)
+                {
+                    _rigidBody.isKinematic = false;
+                    ApplyLaunch();
+                }
+            }
+        }
 
         // Acceleration mode is mass-independent, so custom gravity still works with the huge
         // default mass.
-        _rigidBody.AddForce(Physics.gravity * options.gravityScale, ForceMode.Acceleration);
-    }
-
-    private IEnumerator StartPhysics()
-    {
-        if (options.simulatePhysicsWarmupDelay > 0)
-            yield return new WaitForSeconds(options.simulatePhysicsWarmupDelay);
-
-        while (true)
-        {
-            if (options.simulatePhysicsDelay > 0)
-                yield return new WaitForSeconds(options.simulatePhysicsDelay);
-
-            _rigidBody.isKinematic = false;
-            ApplyLaunch();
-
-            if (options.simulatePhysicsTime == 0)
-                yield break;
-
-            yield return new WaitForSeconds(options.simulatePhysicsTime);
-
-            ResetPosition();
-            if (waitForTrigger)
-                break;
-        }
+        if (options.overrideGravity && !_rigidBody.isKinematic)
+            _rigidBody.AddForce(Physics.gravity * options.gravityScale, ForceMode.Acceleration);
     }
 
     // Applied the instant the body goes dynamic (forces are ignored while kinematic). Both vectors
-    // are in the object's local space, so a launch "up" or "forward" tracks the object's rotation.
+    // are in the object's local space, so a launch "up" or "forward" tracks the object's rotation: the
+    // placed one, which it was just put back to.
     private void ApplyLaunch()
     {
         var impulse = ToVector3(options.launchImpulse);
         if (impulse.sqrMagnitude > 1e-6f)
-            _rigidBody.AddForce(transform.TransformDirection(impulse), ForceMode.Impulse);
+            _rigidBody.AddForce(_initRotation * impulse, ForceMode.Impulse);
 
         var torque = ToVector3(options.launchTorque);
         if (torque.sqrMagnitude > 1e-6f)
-            _rigidBody.AddTorque(transform.TransformDirection(torque), ForceMode.Impulse);
+            _rigidBody.AddTorque(_initRotation * torque, ForceMode.Impulse);
     }
 
     private static Vector3 ToVector3(SerializableVector3 v)
@@ -92,40 +108,49 @@ internal sealed class PhysicsPlayer : MonoBehaviour
         return new Vector3(v.x, v.y, v.z);
     }
 
-    private void ResetPosition()
+    private void PutBack()
     {
-        _rigidBody.isKinematic = true;
-        _rigidBody.velocity = Vector3.zero;
-        _rigidBody.angularVelocity = Vector3.zero;
+        // A kinematic body has no speed to set: Unity warns about trying.
+        if (!_rigidBody.isKinematic)
+        {
+            _rigidBody.velocity = Vector3.zero;
+            _rigidBody.angularVelocity = Vector3.zero;
+            _rigidBody.isKinematic = true;
+        }
+
+        _drop = -1;
+        transform.SetPositionAndRotation(_initPosition, _initRotation);
         _rigidBody.position = _initPosition;
         _rigidBody.rotation = _initRotation;
     }
 
-    public void Trigger()
+    // Back to the placed pose, and hold there.
+    public void Rest()
     {
-        Restart(true);
+        EnsureInitialized();
+        _running = false;
+        PutBack();
     }
 
-    private void Stop()
+    // From the placed pose, with the clock at 0 at startTime.
+    public void Begin(double startTime)
     {
-        if (_physicsCoroutine != null)
-            StopCoroutine(_physicsCoroutine);
+        Rest();
+        _startTime = startTime;
+        _running = true;
+    }
 
-        ResetPosition();
+    public void Trigger()
+    {
+        Begin(Time.timeAsDouble);
     }
 
     public void OnDestroy()
     {
-        Stop();
-        Destroy(_rigidBody);
-    }
-
-    public void Restart(bool triggered = false)
-    {
-        Stop();
-
-        if (waitForTrigger && !triggered)
+        if (_rigidBody == null)
             return;
-        _physicsCoroutine = StartCoroutine(StartPhysics());
+        _running = false;
+        PutBack();
+        Destroy(_rigidBody);
     }
 }

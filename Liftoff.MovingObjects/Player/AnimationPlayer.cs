@@ -1,7 +1,5 @@
-﻿using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using Liftoff.MovingObjects.Utils;
 using UnityEngine;
 
 namespace Liftoff.MovingObjects.Player;
@@ -21,20 +19,26 @@ internal enum MO_Easing
     EaseInOut = 4
 }
 
-internal sealed class AnimationPlayer : MonoBehaviour
+// Moves an object through its keyframe steps, or spins and orbits it. Where it should be is worked
+// out by Motion from the seconds since it started; this puts it there on every physics step.
+internal sealed class AnimationPlayer : MonoBehaviour, IMotionPlayer
 {
-    private Coroutine _animationCoroutine;
     private Vector3 _initPosition;
     private Quaternion _initRotation;
     private Rigidbody _rigidBody;
 
-    private Step[] _stepsCached;
-    private Step[] _reversedCached;
+    private Motion _motion;
+    private bool _running;
+    private double _startTime;
+    private long _jumps;
 
-    private bool _continuousActive;
-    private float _spinAngle;
-    private float _orbitAngle;
-    private Coroutine _startDelayCoroutine;
+    // The pose last given to the body, and whether it's one of this run's.
+    private bool _placed;
+    private Vector3 _position;
+    private Quaternion _rotation;
+
+    // A Stop trigger fired while the object was at rest: the start that follows must not undo it.
+    private bool _stopped;
 
     public MO_AnimationOptions options;
     public List<MO_Animation> steps;
@@ -46,294 +50,102 @@ internal sealed class AnimationPlayer : MonoBehaviour
     // matches the pilot's. Left 0 by the editor's scrub player, which never randomizes.
     public int phaseSeed;
 
-    // Continuous procedural motion (spinner / orbit) is driven every frame from Update() rather
-    // than the keyframe coroutine, so endless rotation or a circular path doesn't require dozens
-    // of tiny steps.
-    private bool ContinuousMode => options.spinnerEnabled || options.orbitEnabled;
+    // In flight, objects start together at the end of a drone reset (MotionClock). The old editor's
+    // preview copies start themselves.
+    public bool startsItself = true;
+
+    public bool WaitsForTrigger => waitForTrigger;
+    public bool Running => _running;
+    public double StartTime => _startTime;
+    public long Jumps => _jumps;
 
     private void Start()
     {
         EnsureInitialized();
 
-        if (!waitForTrigger)
-            StartMotion();
+        if (startsItself && !waitForTrigger && !_running)
+            Begin(Time.timeAsDouble);
     }
 
-    // Idempotent one-time setup (steps cache, kinematic body, initial pose). Shared by Start and
-    // the editor scrubber, which may call SampleAt before Start has run.
+    // Idempotent one-time setup (kinematic body, initial pose). Whatever needs it first calls it: a
+    // reset, a trigger or the editor's scrubber can all come before Unity calls Start.
     private void EnsureInitialized()
     {
         if (_rigidBody != null)
             return;
 
-        _stepsCached = steps.Select(animation => new Step(animation)).ToArray();
-        _reversedCached = BuildReversed(_stepsCached);
-        _rigidBody = gameObject.AddComponent<Rigidbody>();
-        _rigidBody.isKinematic = true;
-
         _initPosition = transform.position;
         _initRotation = transform.rotation;
+
+        _rigidBody = gameObject.AddComponent<Rigidbody>();
+        _rigidBody.isKinematic = true;
     }
 
-    // Editor timeline scrubber: pose the object at a normalized [0,1] point along the cumulative
-    // step timeline (delays + durations), driven directly rather than by the coroutine, so a
-    // mapper can find the exact frame a platform blocks a gap. Uses the same easing as playback.
+    private Motion BuildMotion(MotionSettings settings)
+    {
+        var motionSteps = (steps ?? new List<MO_Animation>()).Where(step => step != null).Select(step => new MotionStep
+        {
+            Pose = PoseOf(Finite(step.position), Quaternion.Euler(Finite(step.rotation))),
+            Time = step.time,
+            Delay = step.delay
+        }).ToList();
+        return new Motion(PoseOf(_initPosition, _initRotation), motionSteps, settings, phaseSeed);
+    }
+
+    private MotionSettings Settings()
+    {
+        return new MotionSettings
+        {
+            Warmup = options.animationWarmupDelay,
+            Repeats = options.animationRepeats,
+            Easing = options.easingMode,
+            PingPong = options.pingPong,
+            TeleportToStart = options.teleportToStart,
+            PhaseOffset = options.phaseOffset,
+            RandomizePhase = options.randomizePhase,
+            Spinner = options.spinnerEnabled,
+            SpinAxis = MotionVector.Of(options.spinAxis.x, options.spinAxis.y, options.spinAxis.z),
+            SpinSpeed = options.spinSpeed,
+            Orbit = options.orbitEnabled,
+            OrbitAxis = MotionVector.Of(options.orbitAxis.x, options.orbitAxis.y, options.orbitAxis.z),
+            OrbitRadius = options.orbitRadius,
+            OrbitSpeed = options.orbitSpeed,
+            OrbitFacePath = options.orbitFacePath
+        };
+    }
+
+    // Editor timeline scrubber: pose the object at a normalized [0,1] point along one pass of its
+    // steps, so a mapper can find the exact frame a platform blocks a gap.
     public void SampleAt(float normalizedTime)
     {
         EnsureInitialized();
-        if (_stepsCached.Length == 0)
+        var pass = BuildMotion(new MotionSettings { Easing = options.easingMode, Repeats = 1 });
+        var pose = pass.Sample(Mathf.Clamp01(normalizedTime) * pass.LoopDuration, out _);
+        _rigidBody.MovePosition(PositionOf(pose));
+        _rigidBody.MoveRotation(RotationOf(pose));
+    }
+
+    // Back to the placed pose, and hold there.
+    public void Rest()
+    {
+        EnsureInitialized();
+        _running = false;
+        _stopped = false;
+        Snap();
+    }
+
+    // From the placed pose, with the clock at 0 at startTime.
+    public void Begin(double startTime)
+    {
+        EnsureInitialized();
+        if (_stopped)
             return;
 
-        var total = 0f;
-        foreach (var step in _stepsCached)
-            total += Mathf.Max(0f, step.Delay) + Mathf.Max(0f, step.Time);
-
-        var lastStep = _stepsCached[_stepsCached.Length - 1];
-        if (total <= 0f)
-        {
-            MoveRigidBody(lastStep.Position, lastStep.Rotation);
-            return;
-        }
-
-        var targetTime = Mathf.Clamp01(normalizedTime) * total;
-        var elapsed = 0f;
-        var startPosition = _initPosition;
-        var startRotation = _initRotation;
-
-        for (var i = 0; i < _stepsCached.Length; i++)
-        {
-            var step = _stepsCached[i];
-            var delay = Mathf.Max(0f, step.Delay);
-            var time = Mathf.Max(0f, step.Time);
-
-            if (targetTime <= elapsed + delay)
-            {
-                MoveRigidBody(startPosition, startRotation);
-                return;
-            }
-            elapsed += delay;
-
-            if (targetTime <= elapsed + time)
-            {
-                var t = time > 0f ? Ease(options.easingMode, (targetTime - elapsed) / time) : 1f;
-                MoveRigidBody(Vector3.Lerp(startPosition, step.Position, t),
-                    Quaternion.Lerp(startRotation, step.Rotation, t));
-                return;
-            }
-            elapsed += time;
-            startPosition = step.Position;
-            startRotation = step.Rotation;
-        }
-
-        MoveRigidBody(lastStep.Position, lastStep.Rotation);
-    }
-
-    // Route between the keyframe coroutine and continuous procedural motion, applying a one-time
-    // phase offset first. The offset (optionally randomized within [0, phaseOffset]) desyncs a
-    // field of identical objects so they don't all move in lockstep.
-    //
-    // The randomized offset is derived from the object's identity rather than drawn from an RNG:
-    // it must look scattered but be the *same* scatter on every client, or a spectator's objects
-    // could never line up with the pilot's no matter how well their resets are synchronised.
-    private void StartMotion()
-    {
-        var delay = options.phaseOffset;
-        if (options.randomizePhase && delay > 0f)
-            delay *= MoHash.Unit(phaseSeed);
-
-        if (delay > 0f)
-            _startDelayCoroutine = StartCoroutine(StartMotionAfter(delay));
-        else
-            BeginMotion();
-    }
-
-    private IEnumerator StartMotionAfter(float delay)
-    {
-        yield return new WaitForSeconds(delay);
-        _startDelayCoroutine = null;
-        BeginMotion();
-    }
-
-    private void BeginMotion()
-    {
-        if (ContinuousMode)
-        {
-            _spinAngle = 0f;
-            _orbitAngle = 0f;
-            _continuousActive = true;
-        }
-        else
-        {
-            StartAnimationLoop();
-        }
-    }
-
-    private void Update()
-    {
-        if (!_continuousActive || _rigidBody == null)
-            return;
-
-        var position = _initPosition;
-        var rotation = _initRotation;
-
-        // Orbit: revolve about a center placed so the authored position is a point on the circle
-        // (angle 0 == _initPosition, so there's no start-of-motion jump).
-        if (options.orbitEnabled)
-        {
-            _orbitAngle += options.orbitSpeed * Time.deltaTime;
-
-            var axis = ToVector3(options.orbitAxis);
-            if (axis.sqrMagnitude < 1e-6f)
-                axis = Vector3.up;
-            axis = axis.normalized;
-
-            var radial = Vector3.Cross(axis, Vector3.up);
-            if (radial.sqrMagnitude < 1e-6f)
-                radial = Vector3.Cross(axis, Vector3.right);
-            radial = radial.normalized;
-
-            var arm = radial * options.orbitRadius;
-            var center = _initPosition - arm;
-            var offset = Quaternion.AngleAxis(_orbitAngle, axis) * arm;
-            position = center + offset;
-
-            if (options.orbitFacePath)
-            {
-                var tangent = Vector3.Cross(axis, offset);
-                if (tangent.sqrMagnitude > 1e-6f)
-                    rotation = Quaternion.LookRotation(tangent.normalized, axis);
-            }
-        }
-
-        // Spinner composes on top of whatever rotation orbit produced.
-        if (options.spinnerEnabled)
-        {
-            _spinAngle += options.spinSpeed * Time.deltaTime;
-
-            var spinAxis = ToVector3(options.spinAxis);
-            if (spinAxis.sqrMagnitude < 1e-6f)
-                spinAxis = Vector3.up;
-            rotation *= Quaternion.AngleAxis(_spinAngle, spinAxis.normalized);
-        }
-
-        MoveRigidBody(position, rotation);
-    }
-
-    private static Vector3 ToVector3(SerializableVector3 v)
-    {
-        return new Vector3(v.x, v.y, v.z);
-    }
-
-    private void StartAnimationLoop()
-    {
-        _animationCoroutine = StartCoroutine(AnimationLoop());
-    }
-
-    private IEnumerator AnimationLoop()
-    {
-        for (var i = 0; options.animationRepeats == 0 || i < options.animationRepeats; i++)
-        {
-            yield return PlayAnimation(_stepsCached, false);
-            // Ping-pong: after the forward pass, retrace the visited poses back to the start so
-            // one authored half-animation yields the return leg for free. Counts as one repeat.
-            if (options.pingPong && _reversedCached.Length > 0)
-                yield return PlayAnimation(_reversedCached, true);
-        }
-    }
-
-    private IEnumerator PlayAnimation(Step[] stepsArray, bool isReverse)
-    {
-        // Warmup and the teleport-to-start snap only apply to the outbound pass; the return leg
-        // should flow continuously from wherever the forward pass ended.
-        if (!isReverse && options.animationWarmupDelay > 0)
-            yield return new WaitForSeconds(options.animationWarmupDelay);
-
-        for (var i = 0; i < stepsArray.Length; i++)
-        {
-            var step = stepsArray[i];
-            if (step.Time <= 0f || (!isReverse && i == 0 && options.teleportToStart))
-            {
-                MoveRigidBody(step.Position, step.Rotation);
-                yield return null;
-            }
-            else
-            {
-                if (step.Delay > 0)
-                    yield return new WaitForSeconds(step.Delay);
-                yield return MoveObject(step.Position, step.Rotation, step.Time);
-            }
-        }
-    }
-
-    // Build the return leg for ping-pong: retrace the poses s[n-2]..s[0], reusing the time/delay
-    // of the forward hop that produced each next pose so the return mirrors the outbound timing.
-    private static Step[] BuildReversed(Step[] forward)
-    {
-        if (forward.Length < 2)
-            return System.Array.Empty<Step>();
-
-        var reversed = new Step[forward.Length - 1];
-        for (var k = 0; k < reversed.Length; k++)
-        {
-            var j = forward.Length - 2 - k;
-            reversed[k] = new Step(forward[j].Position, forward[j].Rotation,
-                forward[j + 1].Time, forward[j + 1].Delay);
-        }
-
-        return reversed;
-    }
-
-    private IEnumerator MoveObject(Vector3 targetPosition, Quaternion targetRotation, float duration)
-    {
-        var elapsed = 0f;
-        var startPosition = transform.position;
-        var startRotation = transform.rotation;
-
-        while (elapsed < duration)
-        {
-            var t = Ease(options.easingMode, elapsed / duration);
-            MoveRigidBody(Vector3.Lerp(startPosition, targetPosition, t),
-                Quaternion.Lerp(startRotation, targetRotation, t));
-            elapsed += Time.deltaTime;
-            yield return null;
-        }
-
-        MoveRigidBody(targetPosition, targetRotation);
-        yield return null;
-    }
-
-    private void MoveRigidBody(Vector3 targetPosition, Quaternion targetRotation)
-    {
-        _rigidBody.MovePosition(targetPosition);
-        _rigidBody.MoveRotation(targetRotation);
-    }
-
-    // Remap a linear 0..1 interpolation parameter through the selected easing curve. Linear (the
-    // default, value 0) is a no-op so existing maps are unaffected.
-    private static float Ease(int mode, float t)
-    {
-        switch ((MO_Easing)mode)
-        {
-            case MO_Easing.SmoothStep:
-                return t * t * (3f - 2f * t);
-            case MO_Easing.EaseIn:
-                return t * t;
-            case MO_Easing.EaseOut:
-                return t * (2f - t);
-            case MO_Easing.EaseInOut:
-                return t < 0.5f ? 2f * t * t : -1f + (4f - 2f * t) * t;
-            default:
-                return t;
-        }
-    }
-
-    public void Restart(bool triggered = false)
-    {
-        Stop();
-
-        if (waitForTrigger && !triggered)
-            return;
-        StartMotion();
+        _motion = BuildMotion(Settings());
+        Snap();
+        _startTime = startTime;
+        _jumps = 0;
+        _running = true;
     }
 
     public void Trigger()
@@ -341,52 +153,53 @@ internal sealed class AnimationPlayer : MonoBehaviour
         switch ((MO_TriggerAction)options.triggerAction)
         {
             case MO_TriggerAction.Stop:
-                StopAtCurrent();
+                // Halt where it is, without going back to the start pose, until the next reset.
+                _running = false;
+                _stopped = true;
                 break;
             default: // Restart (also covers any unknown value)
-                Restart(true);
+                _stopped = false;
+                Begin(Time.timeAsDouble);
                 break;
         }
     }
 
-    // Halt the running loop where it is, without snapping back to the start pose (unlike Stop()).
-    // Used by the Stop trigger action so a "running → stop on trigger" object freezes in place.
-    public void StopAtCurrent()
+    private void FixedUpdate()
     {
-        if (_animationCoroutine != null)
+        if (!_running || _rigidBody == null)
+            return;
+
+        // Where it is at the end of this physics step.
+        var pose = _motion.Sample(Time.fixedTimeAsDouble + Time.fixedDeltaTime - _startTime, out var jumps);
+        var position = PositionOf(pose);
+        var rotation = RotationOf(pose);
+
+        // Moved, so the body has a speed and pushes a drone it meets; except the first time and when
+        // it jumps, where it's put straight there. Moving it across a jump would have it sweep the
+        // whole way in one step, and fling whatever it met at the far end.
+        if (!_placed || jumps != _jumps)
         {
-            StopCoroutine(_animationCoroutine);
-            _animationCoroutine = null;
+            _rigidBody.position = position;
+            _rigidBody.rotation = rotation;
+        }
+        else if (!position.Equals(_position) || !rotation.Equals(_rotation))
+        {
+            _rigidBody.MovePosition(position);
+            _rigidBody.MoveRotation(rotation);
         }
 
-        // Freeze continuous motion where it is (no snap back), mirroring the keyframe behaviour.
-        _continuousActive = false;
-        CancelStartDelay();
+        _placed = true;
+        _jumps = jumps;
+        _position = position;
+        _rotation = rotation;
     }
 
-    private void CancelStartDelay()
+    // Snap the transform directly, not just the rigidbody. Setting position/rotation on a kinematic
+    // Rigidbody is deferred to the next physics step, so anything reading the transform this frame
+    // would still see the old pose.
+    private void Snap()
     {
-        if (_startDelayCoroutine == null)
-            return;
-        StopCoroutine(_startDelayCoroutine);
-        _startDelayCoroutine = null;
-    }
-
-    private void Stop()
-    {
-        if (_animationCoroutine != null)
-            StopCoroutine(_animationCoroutine);
-        CancelStartDelay();
-
-        _continuousActive = false;
-        _spinAngle = 0f;
-        _orbitAngle = 0f;
-
-        // Snap the transform directly, not just the rigidbody. Setting position/rotation on a
-        // kinematic Rigidbody is deferred to the next physics step, so transform.position would
-        // still read the pre-reset (mid-animation) value this frame. The restarted loop samples
-        // transform.position as its lerp start (see MoveObject), so without this immediate snap a
-        // reset makes objects glide back from wherever they were instead of starting from the top.
+        _placed = false;
         transform.SetPositionAndRotation(_initPosition, _initRotation);
         _rigidBody.position = _initPosition;
         _rigidBody.rotation = _initRotation;
@@ -394,36 +207,30 @@ internal sealed class AnimationPlayer : MonoBehaviour
 
     public void OnDestroy()
     {
-        Stop();
+        if (_rigidBody == null)
+            return;
+        _running = false;
+        Snap();
         Destroy(_rigidBody);
     }
 
-    private struct Step
+    private static Vector3 Finite(SerializableVector3 v)
     {
-        public readonly Vector3 Position;
-        public readonly Quaternion Rotation;
-        public readonly float Time;
-        public readonly float Delay;
+        return new Vector3((float)Motion.Finite(v.x), (float)Motion.Finite(v.y), (float)Motion.Finite(v.z));
+    }
 
-        private static Vector3 ToVector3(SerializableVector3 serializableVector3)
-        {
-            return new Vector3(serializableVector3.x, serializableVector3.y, serializableVector3.z);
-        }
+    private static MotionPose PoseOf(Vector3 position, Quaternion rotation)
+    {
+        return new MotionPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
+    }
 
-        public Step(MO_Animation animation)
-        {
-            Position = ToVector3(animation.position);
-            Rotation = Quaternion.Euler(ToVector3(animation.rotation));
-            Time = animation.time;
-            Delay = animation.delay;
-        }
+    private static Vector3 PositionOf(MotionPose pose)
+    {
+        return new Vector3((float)pose.X, (float)pose.Y, (float)pose.Z);
+    }
 
-        public Step(Vector3 position, Quaternion rotation, float time, float delay)
-        {
-            Position = position;
-            Rotation = rotation;
-            Time = time;
-            Delay = delay;
-        }
+    private static Quaternion RotationOf(MotionPose pose)
+    {
+        return new Quaternion((float)pose.Qx, (float)pose.Qy, (float)pose.Qz, (float)pose.Qw);
     }
 }

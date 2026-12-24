@@ -109,22 +109,68 @@ public sealed partial class Plugin : BaseUnityPlugin
                    || !string.IsNullOrEmpty(blueprint.mo_groupId));
     }
 
-    // Highest mo_minModVersion stamped across the track's items, or null if none is stamped
-    // (older/un-stamped tracks — always treated as compatible). Unparseable stamps are ignored.
-    private static System.Version RequiredVersion(IEnumerable<Component> flags)
+    // A track item with Moving Objects data, read once for each reset.
+    private sealed class MoItem
     {
-        System.Version required = null;
-        foreach (var flag in flags)
+        public Component Flag;
+        public TrackBlueprint Blueprint;
+        public MO_AnimationOptions Options;
+        public TrackOrder Order;
+
+        public GameObject Object => Flag.gameObject;
+        public string GroupId => Blueprint.mo_groupId;
+    }
+
+    // An item's animation options. One with steps but none (a file edited by hand, or made by another
+    // tool) plays them with every option at its default: up to 1.4.0 it threw part-way through the
+    // drone reset, and the drone never came back. Null for an item with neither.
+    private static MO_AnimationOptions OptionsOf(TrackBlueprint blueprint)
+    {
+        return blueprint.mo_animationOptions
+               ?? (blueprint.mo_animationSteps?.Count > 0 ? new MO_AnimationOptions() : null);
+    }
+
+    // Everything on the track with Moving Objects data, in the track's own order (TrackOrder), and the
+    // highest mo_minModVersion stamped on any item: null if none is (older/un-stamped tracks — always
+    // treated as compatible). Unparseable stamps are ignored.
+    private static List<MoItem> ReadItems(out System.Version required)
+    {
+        var items = new List<MoItem>();
+        System.Version highest = null;
+        foreach (var flag in EditorUtils.FindAllFlags())
         {
-            var blueprint = ReflectionUtils.GetPrivateFieldValueByType<TrackBlueprint>(flag);
-            var stamp = blueprint?.mo_minModVersion;
-            if (string.IsNullOrEmpty(stamp) || !System.Version.TryParse(stamp, out var version))
-                continue;
-            if (required == null || version > required)
-                required = version;
+            Try("read", flag, () =>
+            {
+                var blueprint = ReflectionUtils.GetPrivateFieldValueByType<TrackBlueprint>(flag);
+                if (System.Version.TryParse(blueprint?.mo_minModVersion, out var version)
+                    && (highest == null || version > highest))
+                    highest = version;
+                if (HasMoContent(blueprint))
+                    items.Add(new MoItem
+                    {
+                        Flag = flag, Blueprint = blueprint, Options = OptionsOf(blueprint),
+                        Order = GameCompat.Order(blueprint)
+                    });
+            });
         }
 
-        return required;
+        required = highest;
+        return items.OrderBy(item => item.Order).ToList();
+    }
+
+    // Everything here runs inside the game's own drone reset, and an exception that reaches it ends
+    // the reset: no drone, until the track is left. So each item, and each stage, stands alone: what
+    // fails is named in the log and left as it is.
+    private static void Try(string what, Component item, System.Action act)
+    {
+        try
+        {
+            act();
+        }
+        catch (System.Exception ex)
+        {
+            Log.LogError($"Could not {what} {(item == null ? "the moving objects" : ItemName.Of(item))}: {ex}");
+        }
     }
 
     // Customizable Show-Text display time. Liftoff's native show-text trigger flashes its message for
@@ -168,11 +214,11 @@ public sealed partial class Plugin : BaseUnityPlugin
     // the items on every reset anyway.
     private static void InvalidateFlags() => EditorUtils.InvalidateFlagsCache();
 
-    // Drone-reset hooks were originally a Harmony patch on FlightManager.ResetDroneRoutine.
-    // That coroutine still exists in the current Assembly-CSharp.dll but is dead code: the
-    // refactored flight manager drives reset through Reset() / IDroneResetHandle and raises
-    // the parameterless Action events below instead. We subscribe to those events from a
-    // postfix on FlightManager.Start, which is reliably called once per flight session.
+    // The game raises these two events from its own reset coroutine (FlightManager.ResetDroneRoutine,
+    // on Liftoff 1.x and 2.0): onDroneResetStart before the screen fades out and the old drone goes,
+    // onDroneResetDone once the new one is built and the screen is back, just before it's armed. We
+    // subscribe from a postfix on FlightManager.Start, which is reliably called once per flight
+    // session.
     private static FlightManager _hookedFlightManager;
 
     // Exposed so HazardContact can crash the drone via the active flight manager.
@@ -196,34 +242,54 @@ public sealed partial class Plugin : BaseUnityPlugin
             $"Physics step: fixedDeltaTime={Time.fixedDeltaTime:F5}s ({1f / Time.fixedDeltaTime:F1} Hz)");
     }
 
-    // Spectator sync re-runs the local reset path when the pilot being watched resets (see
-    // Multiplayer/SpectatorSync.cs). Exposed rather than duplicated: both are idempotent and must
-    // stay behaviourally identical to a real local reset.
-    internal static void RunDroneResetStart() => OnDroneResetStart();
+    // How long this PC's last reset took, from its start to its end. 0 until it has done one.
+    internal static float LastResetSeconds { get; private set; }
 
-    internal static void RunDroneResetDone() => OnDroneResetDone();
+    private static float _resetStartedAt = float.NaN;
 
     private static void OnDroneResetStart()
     {
-        foreach (var p in FindObjectsOfType<AnimationPlayer>())
-        {
-            p.enabled = false;
-            p.Restart();
-        }
-        foreach (var p in FindObjectsOfType<PhysicsPlayer>())
-        {
-            p.enabled = false;
-            p.Restart();
-        }
-
-        // Re-arm per-flight trigger state (one-shot gates, cooldowns, sequential counters).
-        foreach (var t in FindObjectsOfType<TriggerBehavior>())
-            t.ResetState();
+        _resetStartedAt = Time.unscaledTime;
+        // Our own reset: whatever was waiting on a pilot we were watching no longer applies.
+        Try("stop following the spectated pilot for", null, SpectatorSync.Cancel);
+        RunDroneResetStart();
     }
 
     private static void OnDroneResetDone()
     {
-        // Run injection on every drone-reset-done. The Add* / GroupFlags helpers
+        if (!float.IsNaN(_resetStartedAt))
+            LastResetSeconds = Time.unscaledTime - _resetStartedAt;
+        _resetStartedAt = float.NaN;
+        RunDroneResetDone();
+    }
+
+    // Spectator sync runs these two when the pilot being watched resets (see
+    // Multiplayer/SpectatorSync.cs). Exposed rather than duplicated: both are idempotent and must
+    // stay behaviourally identical to a real local reset.
+    //
+    // The start of a reset puts every object back and holds it there; the end starts them all.
+    internal static void RunDroneResetStart()
+    {
+        Try("put back", null, MotionClock.RestAll);
+
+        // Re-arm per-flight trigger state (one-shot gates, cooldowns, sequential counters).
+        Try("re-arm the triggers of", null, () =>
+        {
+            foreach (var trigger in FindObjectsOfType<TriggerBehavior>())
+                Try("re-arm", trigger, trigger.ResetState);
+        });
+    }
+
+    internal static void RunDroneResetDone()
+    {
+        Try("set up", null, SetUpItems);
+        Try("start", null, MotionClock.BeginAll);
+        Try("follow the drones for", null, AttachDroneTrajectories);
+    }
+
+    private static void SetUpItems()
+    {
+        // Run injection on every drone-reset-done. The Add* / GroupItems helpers
         // below are individually idempotent (each checks for the component or
         // group GameObject it would create and bails out if it's already there),
         // so this is cheap on subsequent resets and only does real work when the
@@ -233,13 +299,12 @@ public sealed partial class Plugin : BaseUnityPlugin
         // through the editor's add/remove chokepoints, so a cache built on the previous track (or
         // empty from the menu) would leave the new track's objects standing still.
         EditorUtils.InvalidateFlagsCache();
-        var flags = EditorUtils.FindAllFlags();
+        var items = ReadItems(out var required);
 
         // Forward-compatibility gate: if this track was authored with a newer, potentially breaking
         // mod build than the one installed, don't inject any players — leave every object static
         // rather than mis-play a partial animation. Un-stamped/older tracks return null and run
         // normally.
-        var required = RequiredVersion(flags);
         if (required != null && RunningVersion < required)
         {
             if (!required.Equals(_lastVersionBlockLogged))
@@ -254,14 +319,9 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
         _lastVersionBlockLogged = null;
 
-        var groupRoots = ComputeGroupRoots(flags);
-        GroupFlags(flags, groupRoots);
-        InjectPlayers(flags, groupRoots);
-
-        foreach (var p in FindObjectsOfType<AnimationPlayer>()) p.enabled = true;
-        foreach (var p in FindObjectsOfType<PhysicsPlayer>()) p.enabled = true;
-
-        AttachDroneTrajectories();
+        var groupRoots = ComputeGroupRoots(items);
+        GroupItems(items, groupRoots);
+        InjectPlayers(items, groupRoots);
     }
 
     // Triggers (see TriggerBehavior) are detected via OnTriggerEnter, which only fires
@@ -297,19 +357,21 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
-    private static void AddPhysics(TrackBlueprint blueprint, Component flag, bool waitForTrigger)
+    private static void AddPhysics(MoItem item, bool waitForTrigger)
     {
+        var (blueprint, flag) = (item.Blueprint, item.Flag);
         if (flag.gameObject.GetComponent<PhysicsPlayer>() != null)
             return;
 
         Log.LogInfo($"Item with physics detected: {blueprint}, {flag}");
 
         var player = flag.gameObject.AddComponent<PhysicsPlayer>();
-        player.options = blueprint.mo_animationOptions;
+        player.startsItself = false;
+        player.options = item.Options;
         player.waitForTrigger = waitForTrigger;
 
         // Only the group root (the flag carrying mo_animationOptions) reaches here, so it gets the
-        // single Rigidbody. GroupFlags has already transform-parented the other members underneath
+        // single Rigidbody. GroupItems has already transform-parented the other members underneath
         // it, so they act as compound colliders of that one body — no nested rigidbodies. Prepare
         // every collider in the assembly so the whole group collides, not just the root.
         if (!string.IsNullOrEmpty(blueprint.mo_groupId))
@@ -343,51 +405,38 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
-    private static void AddAnimation(TrackBlueprint blueprint, Component flag, bool waitForTrigger)
+    private static void AddAnimation(MoItem item, bool waitForTrigger)
     {
+        var (blueprint, flag) = (item.Blueprint, item.Flag);
         if (flag.gameObject.GetComponent<AnimationPlayer>() != null)
             return;
 
         Log.LogInfo($"Item with animation detected: {blueprint}, {flag}");
 
         var player = flag.gameObject.AddComponent<AnimationPlayer>();
+        player.startsItself = false;
         // A spinner/orbit-only object may carry no step list; the player iterates steps on init.
         player.steps = blueprint.mo_animationSteps ?? new List<MO_Animation>();
-        player.options = blueprint.mo_animationOptions;
+        player.options = item.Options;
 
         player.phaseSeed = PhaseSeed(blueprint);
 
-        var action = (MO_TriggerAction)blueprint.mo_animationOptions.triggerAction;
+        var action = (MO_TriggerAction)item.Options.triggerAction;
         // Stop-mode targets run from load so the trigger has something to halt; Restart-mode
         // targets stay dormant until triggered.
         player.waitForTrigger = waitForTrigger && action != MO_TriggerAction.Stop;
     }
 
     // Per-object seed for the randomized phase offset. It must be identical on every client that
-    // loads this track, or a spectator's objects can never match the pilot's.
-    //
-    // instanceID is the natural key: the editor assigns it once (LastInstanceId + 1) and it is
-    // serialized into the track XML, so it survives a save/load round-trip identically everywhere.
-    // The authored position is the fallback for anything that never got one (0 is the unset value —
-    // real ids start at 1). Position is quantized to 1mm first: it is stored as a float and a track
-    // file round-trips through text, so hashing the raw bits would risk two clients disagreeing on
-    // the last digit and desyncing the very objects this is meant to align.
-    // (2.0's instanceID is a string: a 1.x track's ids read as the same numbers, and 2.0's own are
-    // hashed. See GameCompat.IdSeed.)
+    // loads this track, or a spectator's objects can never match the pilot's: the item's id, which is
+    // serialized into the track XML, or failing that its authored position (see MoHash.Seed).
     internal static int PhaseSeed(TrackBlueprint blueprint)
     {
-        var seed = GameCompat.IdSeed(blueprint);
-        if (seed != 0)
-            return seed;
-
         var pos = blueprint.position;
-        var x = Mathf.RoundToInt(pos.x * 1000f);
-        var y = Mathf.RoundToInt(pos.y * 1000f);
-        var z = Mathf.RoundToInt(pos.z * 1000f);
-        return unchecked((x * 73856093) ^ (y * 19349663) ^ (z * 83492791));
+        return MoHash.Seed(GameCompat.InstanceId(blueprint), pos.x, pos.y, pos.z);
     }
 
-    private static bool AddTrigger(TrackBlueprint blueprint, Component flag)
+    private static void AddTrigger(TrackBlueprint blueprint, Component flag)
     {
         var options = blueprint.mo_triggerOptions;
 
@@ -396,7 +445,9 @@ public sealed partial class Plugin : BaseUnityPlugin
         var existingName = flag.gameObject.GetComponent<TriggerName>();
         if (waitForTrigger && existingName == null)
         {
-            flag.gameObject.AddComponent<TriggerName>().triggerName = options.triggerName;
+            var name = flag.gameObject.AddComponent<TriggerName>();
+            name.triggerName = options.triggerName;
+            name.order = GameCompat.Order(blueprint);
             Log.LogInfo($"Item with trigger detected: {options.triggerTarget}/{options.triggerName}, {flag}");
         }
 
@@ -431,22 +482,19 @@ public sealed partial class Plugin : BaseUnityPlugin
                 trigger.playSoundOnTrigger = options.playSoundOnTrigger;
             }
         }
-
-        return waitForTrigger;
     }
 
-    private static void InjectPlayers(IEnumerable<Component> flags, Dictionary<string, GameObject> groupRoots)
+    private static void InjectPlayers(IEnumerable<MoItem> items, Dictionary<string, GameObject> groupRoots)
     {
-        foreach (var flag in flags)
+        foreach (var item in items)
         {
-            var blueprint = ReflectionUtils.GetPrivateFieldValueByType<TrackBlueprint>(flag);
-
-            var waitForTrigger = false;
-            if (blueprint?.mo_triggerOptions != null)
-                waitForTrigger = AddTrigger(blueprint, flag);
+            // Its trigger, its motion and its hazard, each whether or not the others could be set up.
+            var waitForTrigger = !string.IsNullOrEmpty(item.Blueprint.mo_triggerOptions?.triggerName);
+            if (item.Blueprint.mo_triggerOptions != null)
+                Try("set up the trigger of", item.Flag, () => AddTrigger(item.Blueprint, item.Flag));
 
             // In a group, only the elected root drives motion; the other members are transform-parented
-            // under it by GroupFlags and ride along as its compound body. Give every member its own
+            // under it by GroupItems and ride along as its compound body. Give every member its own
             // player and each gets its own kinematic Rigidbody, all of them driving the shared body
             // pose toward their own captured _initPosition — they fight and the group locks up. That is
             // exactly why honk's fan (shaft + 4 blades, all five carrying animation config) span in
@@ -454,31 +502,26 @@ public sealed partial class Plugin : BaseUnityPlugin
             // player for non-root grouped members. Triggers and hazard-on-contact don't add a
             // competing body, so they still apply per member.
             var isNonRootGroupMember =
-                !string.IsNullOrEmpty(blueprint?.mo_groupId)
-                && groupRoots.TryGetValue(blueprint.mo_groupId, out var root)
-                && root != flag.gameObject;
+                !string.IsNullOrEmpty(item.GroupId)
+                && groupRoots.TryGetValue(item.GroupId, out var root)
+                && root != item.Object;
 
-            if (!isNonRootGroupMember)
-            {
-                if (blueprint?.mo_animationOptions?.simulatePhysics == true)
-                    AddPhysics(blueprint, flag, waitForTrigger);
-                // Continuous modes (spinner / orbit) run without a step list, so gate on them too —
-                // otherwise a spinner-only object gets no AnimationPlayer and never rotates in flight
-                // (it still previews in the editor, which attaches a player unconditionally).
-                else if (blueprint?.mo_animationSteps?.Count > 0
-                         || blueprint?.mo_animationOptions?.spinnerEnabled == true
-                         || blueprint?.mo_animationOptions?.orbitEnabled == true)
-                    AddAnimation(blueprint, flag, waitForTrigger);
-            }
+            if (!isNonRootGroupMember && HasMotion(item))
+                Try("move", item.Flag, () =>
+                {
+                    if (item.Options.simulatePhysics)
+                        AddPhysics(item, waitForTrigger);
+                    else
+                        AddAnimation(item, waitForTrigger);
+                });
 
             // Hazard-on-contact turns the moving object into a drone-killer (idempotent).
-            if (blueprint?.mo_animationOptions?.killOnContact == true &&
-                flag.gameObject.GetComponent<HazardContact>() == null)
-                flag.gameObject.AddComponent<HazardContact>();
+            if (item.Options?.killOnContact == true && item.Object.GetComponent<HazardContact>() == null)
+                Try("make a hazard of", item.Flag, () => item.Object.AddComponent<HazardContact>());
         }
     }
 
-    // One motion driver per group: the elected member is the root that GroupFlags parents the others
+    // One motion driver per group: the elected member is the root that GroupItems parents the others
     // under and that InjectPlayers gives the single player. The driver MUST be a member that actually
     // carries motion, i.e. one InjectPlayers will really give a player to (physics / spinner / orbit /
     // keyframe steps). Electing merely "the first member with non-null options" was the bug behind
@@ -488,36 +531,35 @@ public sealed partial class Plugin : BaseUnityPlugin
     // spinner/step member was skipped as a non-root member — so the group stood still in flight though
     // every piece previewed fine (the editor drives the selected member directly). Prefer a motion-
     // carrying member; fall back to any non-null-options member so motionless groups behave as before.
-    // First-in-stable-order within each tier keeps the choice deterministic across resets, so the same
-    // member wins every reset and GroupFlags' idempotent "already grouped?" check stays valid.
+    // First in the track's own order (TrackOrder) within each tier keeps the choice the same on every
+    // PC and across resets, so the same member wins every reset and GroupItems' idempotent "already grouped?" check stays valid.
     //
     // NOTE: this is still ONE driver per group. Two members with different motions (e.g. a spinner on
     // one piece and a 90-degree step door on another) cannot both play in flight — only the elected
     // root moves. Independent motions need to live in separate groups (or stay ungrouped).
-    private static Dictionary<string, GameObject> ComputeGroupRoots(IEnumerable<Component> flags)
+    private static Dictionary<string, GameObject> ComputeGroupRoots(IEnumerable<MoItem> items)
     {
         var roots = new Dictionary<string, GameObject>();
         var rootHasMotion = new Dictionary<string, bool>();
 
-        foreach (var flag in flags)
+        foreach (var item in items)
         {
-            var blueprint = ReflectionUtils.GetPrivateFieldValueByType<TrackBlueprint>(flag);
-            if (string.IsNullOrEmpty(blueprint?.mo_groupId) || blueprint.mo_animationOptions == null)
+            if (string.IsNullOrEmpty(item.GroupId) || item.Options == null)
                 continue;
 
-            var groupId = blueprint.mo_groupId;
-            var hasMotion = HasMotion(blueprint);
+            var groupId = item.GroupId;
+            var hasMotion = HasMotion(item);
 
             // First member seeds a provisional root; a later motion-carrying member upgrades a
             // motionless provisional root (but never displaces an already motion-carrying one).
             if (!roots.ContainsKey(groupId))
             {
-                roots[groupId] = flag.gameObject;
+                roots[groupId] = item.Object;
                 rootHasMotion[groupId] = hasMotion;
             }
             else if (hasMotion && !rootHasMotion[groupId])
             {
-                roots[groupId] = flag.gameObject;
+                roots[groupId] = item.Object;
                 rootHasMotion[groupId] = true;
             }
         }
@@ -525,35 +567,31 @@ public sealed partial class Plugin : BaseUnityPlugin
         return roots;
     }
 
-    // A group member drives motion in flight only if InjectPlayers would give it a player: a physics
-    // body, or an animation (continuous spinner / orbit, or a keyframe step list). Mirrors the gate in
-    // InjectPlayers exactly so the elected root is guaranteed to receive a player.
-    private static bool HasMotion(TrackBlueprint blueprint)
+    // Whether an item gets a motion player: a physics body, or an animation. The continuous modes
+    // (spinner / orbit) run without a step list. InjectPlayers and the choice of a group's root both
+    // ask this, so the root is guaranteed to receive a player.
+    private static bool HasMotion(MoItem item)
     {
-        var options = blueprint.mo_animationOptions;
-        if (options == null)
-            return false;
-        return options.simulatePhysics
-               || options.spinnerEnabled
-               || options.orbitEnabled
-               || blueprint.mo_animationSteps?.Count > 0;
+        return item.Options != null
+               && (item.Options.simulatePhysics
+                   || item.Options.spinnerEnabled
+                   || item.Options.orbitEnabled
+                   || item.Blueprint.mo_animationSteps?.Count > 0);
     }
 
-    private static void GroupFlags(IEnumerable<Component> flags, Dictionary<string, GameObject> rootObjects)
+    private static void GroupItems(IEnumerable<MoItem> items, Dictionary<string, GameObject> rootObjects)
     {
         var groups = new Dictionary<string, List<GameObject>>();
 
-        foreach (var flag in flags)
+        foreach (var item in items)
         {
-            var blueprint = ReflectionUtils.GetPrivateFieldValueByType<TrackBlueprint>(flag);
-            if (string.IsNullOrEmpty(blueprint?.mo_groupId))
+            if (string.IsNullOrEmpty(item.GroupId))
                 continue;
 
-            var groupId = blueprint.mo_groupId;
-            if (groups.TryGetValue(groupId, out var list))
-                list.Add(flag.gameObject);
+            if (groups.TryGetValue(item.GroupId, out var list))
+                list.Add(item.Object);
             else
-                groups[groupId] = new List<GameObject> { flag.gameObject };
+                groups[item.GroupId] = new List<GameObject> { item.Object };
         }
 
         foreach (var (groupId, gameObjects) in groups)

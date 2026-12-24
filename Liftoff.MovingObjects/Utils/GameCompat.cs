@@ -41,6 +41,9 @@ internal static class GameCompat
     public static readonly Type TextTrigger = Find("TrackItemShowTextTrigger", "TrackItemTextTrigger");
     public static readonly Type SoundTrigger = Find("TrackItemPlaySoundTrigger", "TrackItemSoundTrigger");
 
+    /// <summary>What the game puts on a checkpoint, on the object that holds its trigger. Null if it's gone.</summary>
+    public static readonly Type RaceCheckpoint = Find("RaceCheckpoint");
+
     /// <summary>Every kind of track item Moving Objects can animate or attach to, in this game.</summary>
     public static readonly Type[] TrackItemTypes = new[]
     {
@@ -70,26 +73,9 @@ internal static class GameCompat
         };
     }
 
-    /// <summary>
-    /// An item's id as a seed. A 1.x track keeps its integer ids in 2.0 (as text), so those seed
-    /// as the same number on both; 2.0's own ids ("VIM3NNq9qmz") are hashed, the same way on every
-    /// client. 0 when the item has no id.
-    /// </summary>
-    public static int IdSeed(TrackBlueprint blueprint)
-    {
-        var id = InstanceId(blueprint);
-        if (id.Length == 0)
-            return 0;
-        if (int.TryParse(id, out var number))
-            return number;
-        unchecked
-        {
-            var hash = (int)2166136261;
-            foreach (var c in id)
-                hash = (hash ^ c) * 16777619;
-            return hash == 0 ? 1 : hash;
-        }
-    }
+    /// <summary>Where an item comes among the track's items, for anything that takes the first.</summary>
+    public static TrackOrder Order(TrackBlueprint blueprint) => new TrackOrder(InstanceId(blueprint),
+        blueprint.position.x, blueprint.position.y, blueprint.position.z, blueprint.itemID);
 
     /// <summary>
     /// The object holding an item's trigger collider, which a portal, boost or wind volume is put
