@@ -1,0 +1,280 @@
+{
+  "about": [
+    "Moving Objects' motion, as positions and orders worked out by hand from the rules at the top of",
+    "Liftoff.MovingObjects/Player/Motion.cs and Utils/TrackOrder.cs, not taken from the code they check.",
+    "tools/MotionCheck reads this file, and so do the JMT Track Builder's tests, from an identical copy",
+    "(tests/motion_cases.json there). This one is the authority: change it here, then copy it.",
+    "p is a position; r a rotation in degrees and q one as a quaternion (x y z w), where q and -q are the",
+    "same; jumps is how many instant moves have happened. An option left out is 0 or off. Seeds were",
+    "worked out in Python from the hash's definition."
+  ],
+  "motion": [
+    {"name": "two timed steps, a delay before the second, then again from where they ended", "options": {}, "steps": [{"p": [10, 0, 0], "time": 2}, {"p": [20, 0, 0], "time": 1, "delay": 1}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [5, 0, 0], "jumps": 0},
+      {"t": 2, "p": [10, 0, 0], "jumps": 0},
+      {"t": 2.5, "p": [10, 0, 0], "jumps": 0},
+      {"t": 3, "p": [10, 0, 0], "jumps": 0},
+      {"t": 3.5, "p": [15, 0, 0], "jumps": 0},
+      {"t": 4, "p": [20, 0, 0], "jumps": 0},
+      {"t": 4.5, "p": [17.5, 0, 0], "jumps": 0},
+      {"t": 6, "p": [10, 0, 0], "jumps": 0},
+      {"t": 7.5, "p": [15, 0, 0], "jumps": 0},
+      {"t": 8, "p": [20, 0, 0], "jumps": 0}
+    ]},
+    {"name": "easing: linear", "options": {"easingMode": 0, "animationRepeats": 1}, "steps": [{"p": [8, 0, 0], "time": 4}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [2, 0, 0], "jumps": 0},
+      {"t": 2, "p": [4, 0, 0], "jumps": 0},
+      {"t": 3, "p": [6, 0, 0], "jumps": 0},
+      {"t": 4, "p": [8, 0, 0], "jumps": 0},
+      {"t": 9, "p": [8, 0, 0], "jumps": 0}
+    ]},
+    {"name": "easing: smooth step", "options": {"easingMode": 1, "animationRepeats": 1}, "steps": [{"p": [8, 0, 0], "time": 4}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [1.25, 0, 0], "jumps": 0},
+      {"t": 2, "p": [4, 0, 0], "jumps": 0},
+      {"t": 3, "p": [6.75, 0, 0], "jumps": 0},
+      {"t": 4, "p": [8, 0, 0], "jumps": 0},
+      {"t": 9, "p": [8, 0, 0], "jumps": 0}
+    ]},
+    {"name": "easing: ease in", "options": {"easingMode": 2, "animationRepeats": 1}, "steps": [{"p": [8, 0, 0], "time": 4}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [0.5, 0, 0], "jumps": 0},
+      {"t": 2, "p": [2, 0, 0], "jumps": 0},
+      {"t": 3, "p": [4.5, 0, 0], "jumps": 0},
+      {"t": 4, "p": [8, 0, 0], "jumps": 0},
+      {"t": 9, "p": [8, 0, 0], "jumps": 0}
+    ]},
+    {"name": "easing: ease out", "options": {"easingMode": 3, "animationRepeats": 1}, "steps": [{"p": [8, 0, 0], "time": 4}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [3.5, 0, 0], "jumps": 0},
+      {"t": 2, "p": [6, 0, 0], "jumps": 0},
+      {"t": 3, "p": [7.5, 0, 0], "jumps": 0},
+      {"t": 4, "p": [8, 0, 0], "jumps": 0},
+      {"t": 9, "p": [8, 0, 0], "jumps": 0}
+    ]},
+    {"name": "easing: ease in and out", "options": {"easingMode": 4, "animationRepeats": 1}, "steps": [{"p": [8, 0, 0], "time": 4}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [1, 0, 0], "jumps": 0},
+      {"t": 2, "p": [4, 0, 0], "jumps": 0},
+      {"t": 3, "p": [7, 0, 0], "jumps": 0},
+      {"t": 4, "p": [8, 0, 0], "jumps": 0},
+      {"t": 9, "p": [8, 0, 0], "jumps": 0}
+    ]},
+    {"name": "easing: an easing nobody knows is linear", "options": {"easingMode": 9, "animationRepeats": 1}, "steps": [{"p": [8, 0, 0], "time": 4}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [2, 0, 0], "jumps": 0},
+      {"t": 2, "p": [4, 0, 0], "jumps": 0},
+      {"t": 3, "p": [6, 0, 0], "jumps": 0},
+      {"t": 4, "p": [8, 0, 0], "jumps": 0},
+      {"t": 9, "p": [8, 0, 0], "jumps": 0}
+    ]},
+    {"name": "a conveyor with a warmup: the wait comes before every loop, the jump back after it", "options": {"animationWarmupDelay": 1}, "steps": [{"p": [0, 0, 0], "time": 0}, {"p": [10, 0, 0], "time": 4}], "expect": [
+      {"t": 0.5, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [0, 0, 0], "jumps": 1},
+      {"t": 3, "p": [5, 0, 0], "jumps": 1},
+      {"t": 5, "p": [10, 0, 0], "jumps": 1},
+      {"t": 5.5, "p": [10, 0, 0], "jumps": 1},
+      {"t": 6, "p": [0, 0, 0], "jumps": 2},
+      {"t": 8, "p": [5, 0, 0], "jumps": 2}
+    ]},
+    {"name": "a conveyor without one: the end is never seen, as the jump back is due at that instant", "options": {}, "steps": [{"p": [0, 0, 0], "time": 0}, {"p": [10, 0, 0], "time": 4}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 1},
+      {"t": 3, "p": [7.5, 0, 0], "jumps": 1},
+      {"t": 4, "p": [0, 0, 0], "jumps": 2},
+      {"t": 5, "p": [2.5, 0, 0], "jumps": 2},
+      {"t": 118, "p": [5, 0, 0], "jumps": 30},
+      {"t": 120, "p": [0, 0, 0], "jumps": 31}
+    ]},
+    {"name": "a four-step loop of one second each takes four seconds, two hours in as well", "options": {}, "steps": [{"p": [4, 0, 0], "time": 1}, {"p": [4, 0, 4], "time": 1}, {"p": [0, 0, 4], "time": 1}, {"p": [0, 0, 0], "time": 1}], "expect": [
+      {"t": 0.5, "p": [2, 0, 0], "jumps": 0},
+      {"t": 1.5, "p": [4, 0, 2], "jumps": 0},
+      {"t": 2.5, "p": [2, 0, 4], "jumps": 0},
+      {"t": 3.5, "p": [0, 0, 2], "jumps": 0},
+      {"t": 4, "p": [0, 0, 0], "jumps": 0},
+      {"t": 7200.5, "p": [2, 0, 0], "jumps": 0},
+      {"t": 7203.5, "p": [0, 0, 2], "jumps": 0}
+    ]},
+    {"name": "teleport to start: the first step is a jump and its time and delay don't count", "options": {"teleportToStart": true}, "steps": [{"p": [5, 0, 0], "time": 3, "delay": 2}, {"p": [9, 0, 0], "time": 2}], "expect": [
+      {"t": 0, "p": [5, 0, 0], "jumps": 1},
+      {"t": 1, "p": [7, 0, 0], "jumps": 1},
+      {"t": 2, "p": [5, 0, 0], "jumps": 2},
+      {"t": 3, "p": [7, 0, 0], "jumps": 2}
+    ]},
+    {"name": "an instant step's delay doesn't count", "options": {}, "steps": [{"p": [10, 0, 0], "time": 0, "delay": 5}, {"p": [20, 0, 0], "time": 1}], "expect": [
+      {"t": 0, "p": [10, 0, 0], "jumps": 1},
+      {"t": 0.5, "p": [15, 0, 0], "jumps": 1},
+      {"t": 1, "p": [10, 0, 0], "jumps": 2}
+    ]},
+    {"name": "ping-pong once: there and back is one repeat", "options": {"pingPong": true, "animationRepeats": 1}, "steps": [{"p": [10, 0, 0], "time": 1}, {"p": [20, 0, 0], "time": 2}], "expect": [
+      {"t": 0.5, "p": [5, 0, 0], "jumps": 0},
+      {"t": 2, "p": [15, 0, 0], "jumps": 0},
+      {"t": 3, "p": [20, 0, 0], "jumps": 0},
+      {"t": 4, "p": [15, 0, 0], "jumps": 0},
+      {"t": 5, "p": [10, 0, 0], "jumps": 0},
+      {"t": 100, "p": [10, 0, 0], "jumps": 0}
+    ]},
+    {"name": "ping-pong for ever: the next loop starts from the first step, not the placed pose", "options": {"pingPong": true}, "steps": [{"p": [10, 0, 0], "time": 1}, {"p": [20, 0, 0], "time": 2}], "expect": [
+      {"t": 5.5, "p": [10, 0, 0], "jumps": 0},
+      {"t": 7, "p": [15, 0, 0], "jumps": 0},
+      {"t": 8, "p": [20, 0, 0], "jumps": 0},
+      {"t": 9, "p": [15, 0, 0], "jumps": 0}
+    ]},
+    {"name": "an elevator: a step at the start pose and one at the top, ping-pong", "options": {"pingPong": true}, "steps": [{"p": [0, 0, 0], "time": 0}, {"p": [0, 10, 0], "time": 2, "delay": 1}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 1},
+      {"t": 0.5, "p": [0, 0, 0], "jumps": 1},
+      {"t": 2, "p": [0, 5, 0], "jumps": 1},
+      {"t": 3.5, "p": [0, 10, 0], "jumps": 1},
+      {"t": 5, "p": [0, 5, 0], "jumps": 1},
+      {"t": 6, "p": [0, 0, 0], "jumps": 2},
+      {"t": 8, "p": [0, 5, 0], "jumps": 2}
+    ]},
+    {"name": "ping-pong with one step does nothing, so it goes there and stays", "options": {"pingPong": true}, "steps": [{"p": [10, 0, 0], "time": 1}], "expect": [
+      {"t": 0.5, "p": [5, 0, 0], "jumps": 0},
+      {"t": 1, "p": [10, 0, 0], "jumps": 0},
+      {"t": 1.5, "p": [10, 0, 0], "jumps": 0},
+      {"t": 7, "p": [10, 0, 0], "jumps": 0}
+    ]},
+    {"name": "teleport to start isn't used on the way back", "options": {"pingPong": true, "teleportToStart": true}, "steps": [{"p": [2, 0, 0], "time": 2}, {"p": [4, 0, 0], "time": 2}], "expect": [
+      {"t": 0, "p": [2, 0, 0], "jumps": 1},
+      {"t": 1, "p": [3, 0, 0], "jumps": 1},
+      {"t": 2, "p": [4, 0, 0], "jumps": 1},
+      {"t": 3, "p": [3, 0, 0], "jumps": 1},
+      {"t": 4, "p": [2, 0, 0], "jumps": 2}
+    ]},
+    {"name": "two repeats, then it rests at the end", "options": {"animationRepeats": 2}, "steps": [{"p": [0, 0, 0], "time": 0}, {"p": [10, 0, 0], "time": 2}], "expect": [
+      {"t": 1, "p": [5, 0, 0], "jumps": 1},
+      {"t": 2, "p": [0, 0, 0], "jumps": 2},
+      {"t": 3, "p": [5, 0, 0], "jumps": 2},
+      {"t": 4, "p": [10, 0, 0], "jumps": 2},
+      {"t": 50, "p": [10, 0, 0], "jumps": 2}
+    ]},
+    {"name": "a negative number of repeats never moves", "init": {"p": [1, 2, 3]}, "options": {"animationRepeats": -1}, "steps": [{"p": [9, 0, 0], "time": 0}, {"p": [10, 0, 0], "time": 2}], "expect": [
+      {"t": 0, "p": [1, 2, 3], "jumps": 0},
+      {"t": 3, "p": [1, 2, 3], "jumps": 0}
+    ]},
+    {"name": "a phase offset holds it at the placed pose first", "options": {"phaseOffset": 1.5, "animationRepeats": 1}, "steps": [{"p": [10, 0, 0], "time": 2}], "expect": [
+      {"t": 1, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1.5, "p": [0, 0, 0], "jumps": 0},
+      {"t": 2.5, "p": [5, 0, 0], "jumps": 0},
+      {"t": 3.5, "p": [10, 0, 0], "jumps": 0}
+    ]},
+    {"name": "a phase offset, then a jump", "options": {"phaseOffset": 1.5}, "steps": [{"p": [5, 0, 0], "time": 0}, {"p": [7, 0, 0], "time": 2}], "expect": [
+      {"t": 1.4, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1.5, "p": [5, 0, 0], "jumps": 1},
+      {"t": 2.5, "p": [6, 0, 0], "jumps": 1}
+    ]},
+    {"name": "a negative phase, warmup or delay is none", "options": {"phaseOffset": -3, "animationWarmupDelay": -1, "animationRepeats": 1}, "steps": [{"p": [10, 0, 0], "time": 2, "delay": -4}], "expect": [
+      {"t": 1, "p": [5, 0, 0], "jumps": 0},
+      {"t": 2, "p": [10, 0, 0], "jumps": 0}
+    ]},
+    {"name": "a randomized phase is a share of the offset, by the seed: 0.4707534 of it for seed 1", "seed": 1, "options": {"phaseOffset": 2, "randomizePhase": true, "animationRepeats": 1}, "steps": [{"p": [10, 0, 0], "time": 10}], "expect": [
+      {"t": 0.94, "p": [0, 0, 0], "jumps": 0},
+      {"t": 2, "p": [1.0584933, 0, 0], "jumps": 0},
+      {"t": 10.9415067, "p": [10, 0, 0], "jumps": 0}
+    ]},
+    {"name": "instant steps in a row all happen at once", "options": {}, "steps": [{"p": [1, 0, 0], "time": 0}, {"p": [2, 0, 0], "time": 0}, {"p": [5, 0, 0], "time": 3}], "expect": [
+      {"t": 0, "p": [2, 0, 0], "jumps": 2},
+      {"t": 1.5, "p": [3.5, 0, 0], "jumps": 2},
+      {"t": 3, "p": [2, 0, 0], "jumps": 4}
+    ]},
+    {"name": "a jump that ends the loop has happened when the loop has", "options": {"animationRepeats": 1}, "steps": [{"p": [3, 0, 0], "time": 3}, {"p": [0, 0, 0], "time": 0}], "expect": [
+      {"t": 1.5, "p": [1.5, 0, 0], "jumps": 0},
+      {"t": 3, "p": [0, 0, 0], "jumps": 1}
+    ]},
+    {"name": "a loop that takes no time rests at its last step", "options": {}, "steps": [{"p": [1, 0, 0], "time": 0}, {"p": [2, 0, 0], "time": 0}], "expect": [
+      {"t": 0, "p": [2, 0, 0], "jumps": 2},
+      {"t": 100, "p": [2, 0, 0], "jumps": 2}
+    ]},
+    {"name": "no steps at all: it stays where it is", "init": {"p": [1, 2, 3]}, "options": {"animationWarmupDelay": 2}, "steps": [], "expect": [
+      {"t": 0, "p": [1, 2, 3], "jumps": 0},
+      {"t": 9, "p": [1, 2, 3], "jumps": 0}
+    ]},
+    {"name": "numbers that aren't finite are 0: an endless step is a jump", "options": {"phaseOffset": "NaN", "animationWarmupDelay": "-Infinity"}, "steps": [{"p": [3, 0, 0], "time": "Infinity", "delay": 1}, {"p": ["NaN", 0, 0], "time": 2, "delay": "NaN"}], "expect": [
+      {"t": 0, "p": [3, 0, 0], "jumps": 1},
+      {"t": 1, "p": [1.5, 0, 0], "jumps": 1},
+      {"t": 2, "p": [3, 0, 0], "jumps": 2}
+    ]},
+    {"name": "a quarter turn", "options": {"animationRepeats": 1}, "steps": [{"p": [0, 0, 0], "time": 2, "r": [0, 90, 0]}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 1, "p": [0, 0, 0], "jumps": 0, "r": [0, 45, 0]},
+      {"t": 2, "p": [0, 0, 0], "jumps": 0, "r": [0, 90, 0]}
+    ]},
+    {"name": "a turn is a normalised lerp, not an even one: 21.598 degrees at a quarter of the way", "options": {"animationRepeats": 1}, "steps": [{"p": [0, 0, 0], "time": 4, "r": [0, 90, 0]}], "expect": [
+      {"t": 1, "p": [0, 0, 0], "jumps": 0, "r": [0, 21.598161, 0]},
+      {"t": 2, "p": [0, 0, 0], "jumps": 0, "r": [0, 45, 0]}
+    ]},
+    {"name": "a turn goes the short way round", "init": {"p": [0, 0, 0], "r": [0, 350, 0]}, "options": {"animationRepeats": 1}, "steps": [{"p": [0, 0, 0], "time": 2, "r": [0, 10, 0]}], "expect": [
+      {"t": 1, "p": [0, 0, 0], "jumps": 0, "r": [0, 0, 0]}
+    ]},
+    {"name": "a half turn about the vertical goes by 270, the way Unity's rounding sends it", "options": {"animationRepeats": 1}, "steps": [{"p": [0, 0, 0], "time": 2, "r": [0, 180, 0]}], "expect": [
+      {"t": 1, "p": [0, 0, 0], "jumps": 0, "r": [0, 270, 0]},
+      {"t": 2, "p": [0, 0, 0], "jumps": 0, "r": [0, 180, 0]}
+    ]},
+    {"name": "angles are applied z, then x, then y", "options": {}, "steps": [{"p": [0, 0, 0], "time": 0, "r": [90, 90, 0]}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 1, "q": [0.5, 0.5, -0.5, 0.5]}
+    ]},
+    {"name": "a spinner turns by its speed, two hours in as well, and uses no steps or repeats", "options": {"spinnerEnabled": true, "spinAxis": [0, 1, 0], "spinSpeed": 90, "animationRepeats": -1}, "steps": [{"p": [9, 0, 0], "time": 1}], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 0.5, "p": [0, 0, 0], "jumps": 0, "r": [0, 45, 0]},
+      {"t": 1, "p": [0, 0, 0], "jumps": 0, "r": [0, 90, 0]},
+      {"t": 7200.25, "p": [0, 0, 0], "jumps": 0, "r": [0, 22.5, 0]}
+    ]},
+    {"name": "a spinner waits for its phase, and with no axis turns about the vertical", "options": {"spinnerEnabled": true, "spinSpeed": -90, "phaseOffset": 1}, "steps": [], "expect": [
+      {"t": 0.5, "p": [0, 0, 0], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 2, "p": [0, 0, 0], "jumps": 0, "r": [0, 270, 0]}
+    ]},
+    {"name": "a spinner turns about its own axis, whatever its length", "init": {"p": [0, 0, 0], "r": [90, 0, 0]}, "options": {"spinnerEnabled": true, "spinAxis": [0, 4, 0], "spinSpeed": 90}, "steps": [], "expect": [
+      {"t": 1, "p": [0, 0, 0], "jumps": 0, "q": [0.5, 0.5, 0.5, 0.5]}
+    ]},
+    {"name": "an orbit starts at the placed pose and goes round a centre one radius away", "init": {"p": [3, 1, 2]}, "options": {"orbitEnabled": true, "orbitRadius": 5, "orbitSpeed": 90, "orbitAxis": [0, 1, 0]}, "steps": [], "expect": [
+      {"t": 0, "p": [3, 1, 2], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 1, "p": [-2, 1, 7], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 2, "p": [3, 1, 12], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 3, "p": [8, 1, 7], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 4, "p": [3, 1, 2], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 7201, "p": [-2, 1, 7], "jumps": 0, "r": [0, 0, 0]}
+    ]},
+    {"name": "facing along the path", "init": {"p": [3, 1, 2]}, "options": {"orbitEnabled": true, "orbitRadius": 5, "orbitSpeed": 90, "orbitAxis": [0, 1, 0], "orbitFacePath": true}, "steps": [], "expect": [
+      {"t": 0, "p": [3, 1, 2], "jumps": 0, "r": [0, 270, 0]},
+      {"t": 1, "p": [-2, 1, 7], "jumps": 0, "r": [0, 0, 0]},
+      {"t": 2, "p": [3, 1, 12], "jumps": 0, "r": [0, 90, 0]},
+      {"t": 3, "p": [8, 1, 7], "jumps": 0, "r": [0, 180, 0]}
+    ]},
+    {"name": "a spin on top of an orbit", "init": {"p": [3, 1, 2]}, "options": {"orbitEnabled": true, "orbitRadius": 5, "orbitSpeed": 90, "orbitAxis": [0, 1, 0], "orbitFacePath": true, "spinnerEnabled": true, "spinAxis": [0, 1, 0], "spinSpeed": 90}, "steps": [], "expect": [
+      {"t": 1, "p": [-2, 1, 7], "jumps": 0, "r": [0, 90, 0]},
+      {"t": 2, "p": [3, 1, 12], "jumps": 0, "r": [0, 270, 0]}
+    ]},
+    {"name": "an orbit about a level axis", "options": {"orbitEnabled": true, "orbitRadius": 2, "orbitSpeed": 90, "orbitAxis": [1, 0, 0]}, "steps": [], "expect": [
+      {"t": 0, "p": [0, 0, 0], "jumps": 0},
+      {"t": 1, "p": [0, -2, -2], "jumps": 0},
+      {"t": 2, "p": [0, 0, -4], "jumps": 0},
+      {"t": 3, "p": [0, 2, -2], "jumps": 0}
+    ]}
+  ],
+  "physics": [
+    {"name": "a warmup once, then a delay and a drop, over and over", "warmup": 1, "delay": 1, "time": 2, "once": false, "expect": [[0, -1], [1.5, -1], [2, 0], [3.9, 0], [4, -1], [4.9, -1], [5, 1], [6.9, 1], [7, -1], [8, 2]]},
+    {"name": "one that waits for a trigger drops once", "warmup": 1, "delay": 1, "time": 2, "once": true, "expect": [[1.5, -1], [2, 0], [3.9, 0], [4, -1], [5, -1], [100, -1]]},
+    {"name": "no time: it drops once and is never put back", "warmup": 0, "delay": 2, "time": 0, "once": false, "expect": [[1.9, -1], [2, 0], [1000, 0]]},
+    {"name": "nor with a negative one", "warmup": 0, "delay": 0, "time": -1, "once": false, "expect": [[0, 0], [1000, 0]]},
+    {"name": "no delay: from one drop straight into the next", "warmup": 0, "delay": 0, "time": 2, "once": false, "expect": [[0, 0], [1.9, 0], [2, 1], [4, 2]]}
+  ],
+  "order": [
+    {"name": "numbers in the order of their value, not their text", "items": [{"key": "ten", "id": "10", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "two", "id": "2", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "one", "id": "1", "p": [0, 0, 0], "item": "CheckpointA"}], "expect": ["one", "two", "ten"]},
+    {"name": "numbers, then text by its characters, then items with no id", "items": [{"key": "none", "id": "", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "lower", "id": "aBc", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "zero", "id": "0", "p": [1, 0, 0], "item": "CheckpointA"}, {"key": "upper", "id": "Abc", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "nine", "id": "9", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "dash", "id": "-x9", "p": [0, 0, 0], "item": "CheckpointA"}], "expect": ["nine", "dash", "upper", "lower", "none", "zero"]},
+    {"name": "numbers too close for a double, and one too big for 64 bits, which is text", "items": [{"key": "big", "id": "99999999999999999999", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "odd", "id": "9007199254740993", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "even", "id": "9007199254740992", "p": [0, 0, 0], "item": "CheckpointA"}, {"key": "minus", "id": "-4", "p": [0, 0, 0], "item": "CheckpointA"}], "expect": ["minus", "even", "odd", "big"]},
+    {"name": "the same id: by x, then y, then z, then the item", "items": [{"key": "z", "id": "", "p": [1, 2, 4], "item": "CheckpointA"}, {"key": "y", "id": "", "p": [1, 3, 0], "item": "CheckpointA"}, {"key": "b", "id": "", "p": [1, 2, 3], "item": "B"}, {"key": "x", "id": "", "p": [0.5, 9, 9], "item": "CheckpointA"}, {"key": "a", "id": "", "p": [1, 2, 3], "item": "A"}], "expect": ["x", "a", "b", "z", "y"]},
+    {"name": "positions count to the millimetre: these two are the same place", "items": [{"key": "b", "id": "7", "p": [1.0002, 0, 0], "item": "B"}, {"key": "a", "id": "7", "p": [1.0004, 0, 0], "item": "A"}, {"key": "less", "id": "7", "p": [0.9, 0, 0], "item": "Z"}], "expect": ["less", "a", "b"]}
+  ],
+  "seeds": [
+    {"id": "42", "p": [1, 2, 3], "seed": 42},
+    {"id": "-5", "p": [1, 2, 3], "seed": -5},
+    {"id": "VIM3NNq9qmz", "p": [0, 0, 0], "seed": 131104806},
+    {"id": "hzg9h2Il6-B", "p": [0, 0, 0], "seed": 2085094401},
+    {"id": "3000000000", "p": [0, 0, 0], "seed": 796552758},
+    {"id": "", "p": [1, 2, -3], "seed": -1630468608},
+    {"id": "0", "p": [1, 2, -3], "seed": -1630468608},
+    {"id": "", "p": [0.0625, 0.1875, 0], "seed": -935568830}
+  ]
+}

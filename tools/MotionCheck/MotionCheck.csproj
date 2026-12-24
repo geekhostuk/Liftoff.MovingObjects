@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The mod's motion, order and trigger rules, checked without the game: see Program.cs. Runs on
+       any .NET 8 or later. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>MotionCheck</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The plugin's own source, compiled in: the files with no Unity or game types. -->
+  <ItemGroup>
+    <Compile Include="..\..\Liftoff.MovingObjects\Player\Motion.cs" LinkBase="Plugin" />
+    <Compile Include="..\..\Liftoff.MovingObjects\Utils\MoHash.cs" LinkBase="Plugin" />
+    <Compile Include="..\..\Liftoff.MovingObjects\Utils\TrackOrder.cs" LinkBase="Plugin" />
+    <Compile Include="..\..\Liftoff.MovingObjects\TriggerGate.cs" LinkBase="Plugin" />
+    <None Include="motion_cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

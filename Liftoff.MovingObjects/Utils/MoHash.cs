@@ -1,3 +1,6 @@
+using System;
+using System.Globalization;
+
 namespace Liftoff.MovingObjects.Utils;
 
 // A tiny deterministic hash, used to derive "random-looking" per-object values that are identical on
@@ -42,4 +45,37 @@ internal static class MoHash
     {
         return Hash(seed) / 4294967296f;
     }
+
+    // An object's seed, from its id in the track, and from its position when it has no id: the same on
+    // every client, as both are read from the same file.
+    //
+    // A 1.x track keeps its integer ids in Liftoff 2.0 (as text), so those seed as the same number on
+    // both; 2.0's own ids ("VIM3NNq9qmz") are hashed. Position is quantized to 1mm first: it's stored
+    // as a float and a track file round-trips through text, so hashing the raw bits would risk two
+    // clients disagreeing on the last digit.
+    internal static int Seed(string id, float x, float y, float z)
+    {
+        var seed = OfId(id);
+        if (seed != 0)
+            return seed;
+        return unchecked((Millimetres(x) * 73856093) ^ (Millimetres(y) * 19349663) ^ (Millimetres(z) * 83492791));
+    }
+
+    private static int OfId(string id)
+    {
+        if (string.IsNullOrEmpty(id))
+            return 0;
+        if (int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+            return number;
+        unchecked
+        {
+            var hash = (int)2166136261;
+            foreach (var c in id)
+                hash = (hash ^ c) * 16777619;
+            return hash == 0 ? 1 : hash;
+        }
+    }
+
+    // As Mathf.RoundToInt: a half goes to the even neighbour.
+    private static int Millimetres(float v) => (int)Math.Round((double)(v * 1000f));
 }
