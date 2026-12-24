@@ -19,6 +19,24 @@ upgrade.
 Planned and proposed work lives in [`ideas.md`](ideas.md) — a backlog grouped by system, each entry
 tagged with a status and effort estimate.
 
+## [1.5.1] - 2026-12-24
+
+Tested outside the game and not yet flown by a pilot.
+
+**This changes how some existing tracks fly.** A track with *Kill drone on contact* set on a grouped
+item that isn't the group's root starts crashing drones that touch it, as its author asked for. The
+version stamped on tracks is unchanged, so a pilot on 1.5.0 or older can fly in the same room and
+isn't crashed by it.
+
+### Fixed
+- **Kill on contact works on any item in a group.** It only ever worked on the group's root, the item
+  that drives the motion: a kill gate that rode along with something else killed nobody. Now touching
+  a flagged item crashes the drone, and the group's other items are safe to touch. A drone that lands
+  on a safe item and slides onto a flagged one is crashed too. A flagged root still covers the whole
+  group, and a checkpoint's opening is still safe to fly through.
+- **One hit is one kill.** A drone that hit a hazard with several of its parts at once crashed once
+  for each.
+
 ## [1.5.0] - 2026-12-24
 
 Tested outside the game and not yet flown by a pilot. Tracks, and the version stamped on them, are
