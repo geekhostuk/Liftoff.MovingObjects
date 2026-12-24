@@ -21,7 +21,7 @@ tagged with a status and effort estimate.
 
 ## [1.5.1] - 2026-12-24
 
-Tested outside the game and not yet flown by a pilot.
+Tested in Liftoff 2.0 with a drone driven by a test, and not yet flown by a pilot.
 
 **This changes how some existing tracks fly.** A track with *Kill drone on contact* set on a grouped
 item that isn't the group's root starts crashing drones that touch it, as its author asked for. The
@@ -39,7 +39,7 @@ isn't crashed by it.
 
 ## [1.5.0] - 2026-12-24
 
-Tested outside the game and not yet flown by a pilot. Tracks, and the version stamped on them, are
+Tested in Liftoff 2.0 with a drone driven by a test, and not yet flown by a pilot. Tracks, and the version stamped on them, are
 unchanged: a track made for 1.5.0 still flies on 1.3.6 and later, with the old timing.
 
 ### Changed
