@@ -16,6 +16,7 @@
     <Compile Include="..\..\Liftoff.MovingObjects\Utils\MoHash.cs" LinkBase="Plugin" />
     <Compile Include="..\..\Liftoff.MovingObjects\Utils\TrackOrder.cs" LinkBase="Plugin" />
     <Compile Include="..\..\Liftoff.MovingObjects\TriggerGate.cs" LinkBase="Plugin" />
+    <Compile Include="..\..\Liftoff.MovingObjects\HazardRules.cs" LinkBase="Plugin" />
     <None Include="motion_cases.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

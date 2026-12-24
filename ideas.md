@@ -68,7 +68,8 @@ A `triggerAction` option (`Restart`/`Stop`) lets a trigger halt a running animat
 - **Sound on trigger** (`playSoundOnTrigger`): drives the native `TrackItemPlaySoundTrigger`
   named as a target (`PlaySoundFile` by reflection).
 - **Hazard-on-contact** (`killOnContact`): a `HazardContact` component crashes the drone on
-  contact via `FlightManager.CrashDrone` (reflection).
+  contact via `FlightManager.CrashDrone` (reflection). In a group it sits on the root, for all of it
+  or for the flagged members only (`HazardRules.cs`).
 - Files: `Patcher.cs`, `TriggerBehavior.cs`, `HazardContact.cs`, `Plugin.cs`,
   `AnimationEditorWindow.cs`.
 

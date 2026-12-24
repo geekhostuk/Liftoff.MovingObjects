@@ -13,8 +13,8 @@ using Liftoff.MovingObjects.Utils;
 //   dotnet run --project tools/MotionCheck
 //
 // Where a moving object is at a given time, when a physics object is loose, the order of a track's
-// items and the seed of each, against motion_cases.json; and simulated passes through a trigger. It
-// can't check what Unity does with the poses: fly a change to the players.
+// items and the seed of each, against motion_cases.json; simulated passes through a trigger; and which
+// parts of a group kill. It can't check what Unity does with the poses: fly a change to the players.
 internal static class Program
 {
     private const double Tolerance = 1e-4;
@@ -37,6 +37,7 @@ internal static class Program
         foreach (var c in root.GetProperty("seeds").EnumerateArray())
             CheckSeed(c);
         TriggerPasses.Run();
+        HazardCases.Run();
 
         Console.WriteLine(_failures == 0
             ? $"MotionCheck: all {_checks} checks pass"
@@ -180,6 +181,49 @@ internal static class Program
         var p = Triple(c, "p");
         var seed = MoHash.Seed(c.GetProperty("id").GetString(), p[0], p[1], p[2]);
         Check(seed == c.GetProperty("seed").GetInt32(), $"seed of '{c.GetProperty("id")}' at ({string.Join(", ", p)}): {seed}, not {c.GetProperty("seed")}");
+    }
+}
+
+// Which item of a group kills, and once for each hit.
+internal static class HazardCases
+{
+    public static void Run()
+    {
+        void Placed(bool kills, bool carried, bool rootKills, HazardRules.Place want, string what)
+        {
+            var got = HazardRules.PlaceFor(kills, carried, rootKills);
+            Program.Check(got == want, $"{what}: {got}, not {want}");
+        }
+        Placed(true, false, false, HazardRules.Place.Item, "a hazard on its own, a group's root, or in a group that doesn't move");
+        Placed(true, true, false, HazardRules.Place.Root, "a hazard its group carries");
+        Placed(true, true, true, HazardRules.Place.None, "a hazard carried by a root that kills with all of it");
+        Placed(false, true, false, HazardRules.Place.None, "a harmless item in a group");
+        Placed(false, true, true, HazardRules.Place.None, "a harmless item under a root that kills");
+        Placed(false, false, false, HazardRules.Place.None, "a harmless item on its own");
+
+        Program.Check(HazardRules.TriggerKills(true, false), "a hazard's own trigger doesn't kill");
+        Program.Check(!HazardRules.TriggerKills(true, true), "the opening of a kill gate kills");
+        Program.Check(!HazardRules.TriggerKills(false, false), "a harmless item's trigger kills");
+        Program.Check(!HazardRules.TriggerKills(false, true), "a harmless checkpoint's opening kills");
+        Program.Check(HazardRules.EntryKills(false, false), "with only triggers that kill, coming into one doesn't");
+        Program.Check(HazardRules.EntryKills(true, true), "coming into one that kills doesn't");
+        Program.Check(!HazardRules.EntryKills(true, false), "coming into another one kills");
+
+        // Five colliders hit at once, and the drone lies against it for ten seconds.
+        var hit = new HazardHit();
+        var kills = 0;
+        for (var part = 0; part < 5; part++)
+            if (hit.Touch(3.0))
+                kills++;
+        for (var t = 3.01; t < 13.0; t += 0.01)
+            if (hit.Touch(t))
+                kills++;
+        Program.Check(kills == 1, $"{kills} kills for one hit");
+        Program.Check(!hit.Touch(13.0 + HazardHit.Apart / 2), "a bounce is another hit");
+        Program.Check(hit.Touch(15.0), "a second hit doesn't kill");
+        hit.Reset();
+        Program.Check(hit.Touch(15.01), "a new drone's first touch doesn't kill");
+        Program.Check(new HazardHit().Touch(0.0), "a touch at the very start doesn't kill");
     }
 }
 

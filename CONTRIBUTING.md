@@ -25,7 +25,7 @@ Liftoff.MovingObjects/             # the BepInEx plugin (runtime mod)          �
 Liftoff.MovingObjects.Patcher/     # BepInEx preloader patcher (Mono.Cecil)    — net35
 tools/PatchHelper/                 # build-time tool: applies the patcher's    — net10.0
                                    #   logic offline + IL-inspection verbs
-tools/MotionCheck/                 # the motion, order and trigger rules, checked — net8.0
+tools/MotionCheck/                 # the motion, order, trigger and hazard rules, checked — net8.0
                                    #   without the game
 lib/                               # populated by build.ps1, gitignored
 build.ps1                          # the build entry point

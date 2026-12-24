@@ -16,6 +16,9 @@ namespace Liftoff.MovingObjects;
 // A checkpoint's own trigger, the opening the drone is meant to fly through, isn't contact: up to
 // 1.4.0 a moving gate with this on crashed every drone that flew it cleanly. Hitting its frame still
 // does.
+//
+// In a group it goes on the root, which is the object Unity tells about a contact, and the items it is
+// for are named to it (see HazardRules).
 internal class HazardContact : MonoBehaviour
 {
     private static readonly ManualLogSource Log =
@@ -26,36 +29,54 @@ internal class HazardContact : MonoBehaviour
 
     private int _droneLayer;
 
-    // This object's trigger volumes: whether it has a checkpoint's, and any others.
-    private bool _hasCheckpoint;
+    // The items of its group that kill, when it isn't the whole object.
+    private Transform[] _members;
+
+    // The trigger volumes that kill, and whether there are any that don't.
+    private bool _someDontKill;
     private Collider[] _hazards = System.Array.Empty<Collider>();
+
+    private readonly HazardHit _hit = new HazardHit();
 
     // How many times it has crashed the drone since the track loaded.
     public int Kills { get; private set; }
 
-    private void Start()
+    // Makes a hazard of an object: all of it, or only the items named. Called on every reset, and puts
+    // one component on it however often.
+    public static void Put(GameObject target, IEnumerable<Transform> members = null)
+    {
+        var hazard = target.GetComponent<HazardContact>();
+        if (hazard == null)
+            hazard = target.AddComponent<HazardContact>();
+        hazard.SetUp(members?.ToArray());
+    }
+
+    private void SetUp(Transform[] members)
     {
         _droneLayer = LayerMask.NameToLayer("Drone");
+        _members = members;
+        _hit.Reset();
 
-        // Failing this, every trigger counts as contact, as it did up to 1.4.0.
+        // Failing this, every trigger counts as contact, as it did up to 1.4.0. In a group that would
+        // be the triggers of items that aren't hazards too, so there none does.
         try
         {
             FindTriggers();
         }
         catch (System.Exception ex)
         {
-            _hasCheckpoint = false;
+            _hazards = System.Array.Empty<Collider>();
+            _someDontKill = members != null;
             Log.LogWarning($"Could not tell the triggers of {ItemName.Of(this)} apart: {ex.Message}");
         }
     }
 
     private void FindTriggers()
     {
-        if (GameCompat.RaceCheckpoint == null)
-            return;
-
         var checkpoints = new HashSet<Collider>();
-        foreach (var checkpoint in GetComponentsInChildren(GameCompat.RaceCheckpoint, true))
+        foreach (var checkpoint in GameCompat.RaceCheckpoint == null
+                     ? System.Array.Empty<Component>()
+                     : GetComponentsInChildren(GameCompat.RaceCheckpoint, true))
         {
             checkpoints.UnionWith(checkpoint.GetComponents<Collider>());
 
@@ -68,22 +89,50 @@ internal class HazardContact : MonoBehaviour
         }
 
         var triggers = GetComponentsInChildren<Collider>(true).Where(c => c.isTrigger).ToArray();
-        _hasCheckpoint = triggers.Any(checkpoints.Contains);
-        _hazards = triggers.Where(c => !checkpoints.Contains(c)).ToArray();
+        _hazards = triggers.Where(c => HazardRules.TriggerKills(OfHazard(c), checkpoints.Contains(c))).ToArray();
+        _someDontKill = _hazards.Length < triggers.Length;
+    }
+
+    // Whether a collider belongs to what kills.
+    private bool OfHazard(Collider part)
+    {
+        return _members == null
+               || part != null && _members.Any(member => member != null && part.transform.IsChildOf(member));
     }
 
     private void OnCollisionEnter(Collision collision)
     {
-        TryKill(collision.gameObject);
+        if (_members == null || HitsMember(collision))
+            TryKill(collision.gameObject);
+    }
+
+    // A drone that lands on a harmless item of the group and slides onto a hazard.
+    private void OnCollisionStay(Collision collision)
+    {
+        if (_members != null && HitsMember(collision))
+            TryKill(collision.gameObject);
+    }
+
+    private bool HitsMember(Collision collision)
+    {
+        if (collision.gameObject.layer != _droneLayer)
+            return false;
+
+        for (var i = 0; i < collision.contactCount; i++)
+        {
+            // This object's side of the contact. The other is the drone's, which is under no item.
+            var contact = collision.GetContact(i);
+            if (OfHazard(contact.thisCollider) || OfHazard(contact.otherCollider))
+                return true;
+        }
+
+        return false;
     }
 
     private void OnTriggerEnter(Collider other)
     {
-        // Unity says what came in, not which of this object's triggers it came into.
-        if (_hasCheckpoint && !_hazards.Any(hazard => Touching(hazard, other)))
-            return;
-
-        TryKill(other.gameObject);
+        if (HazardRules.EntryKills(_someDontKill, _hazards.Any(hazard => Touching(hazard, other))))
+            TryKill(other.gameObject);
     }
 
     private static bool Touching(Collider hazard, Collider other)
@@ -104,7 +153,7 @@ internal class HazardContact : MonoBehaviour
         var flightManager = Plugin.HookedFlightManager != null
             ? Plugin.HookedFlightManager
             : FindObjectOfType<FlightManager>();
-        if (flightManager == null)
+        if (flightManager == null || !_hit.Touch(Time.fixedTimeAsDouble))
             return;
 
         Kills++;

@@ -176,7 +176,7 @@ You can also edit the **time** and **delay** fields directly. New steps are crea
 | **Easing** | Curve for each step's motion: `Linear` (default), `SmoothStep`, `EaseIn`, `EaseOut`, `EaseInOut`. Makes pendulums/elevators/doors look natural. |
 | **Ping-pong** | After the forward pass, retrace the waypoints back to the **first step** — author half an animation, get the return for free. One there-and-back counts as one repeat. It needs at least two steps: the placed pose isn't one, so give it a first step (time 0) at the placed pose to have the object come all the way back. |
 | **Phase offset** (s) + **Randomize phase** | One-time start delay so a field of identical objects desyncs instead of moving in lockstep. Randomize gives each object its own delay in `[0, phase offset]`, derived from the object itself — so it's the same scatter on every player's PC, and the same after every reset, rather than a fresh roll each time. |
-| **Kill drone on contact** | Turns the moving object into a hazard — touching it crashes the drone. On a checkpoint, flying through the opening is safe; hitting the frame isn't. |
+| **Kill drone on contact** | Turns the moving object into a hazard — touching it crashes the drone. On a checkpoint, flying through the opening is safe; hitting the frame isn't. In a group, see [Hazards in a group](#hazards-in-a-group). |
 
 ### Procedural motion (no keyframes needed)
 These run continuously and don't need a step list (if either is on, the step list is ignored):
@@ -307,6 +307,16 @@ without re-selecting everything.
 
 Grouped **animation** and grouped **physics** are both supported — for physics the root gets the
 single rigidbody and the others become compound colliders, so they collide as one body.
+
+<a id="hazards-in-a-group"></a>**Hazards in a group:** *Kill drone on contact* works on any member,
+whether or not it is the one that drives the motion.
+- On the **group root** it covers the whole group: touching any part crashes the drone.
+- On **other members** it covers just those: touching a flagged one crashes the drone, the rest are
+  safe to touch.
+- A checkpoint's opening is safe either way.
+
+Up to 1.5.0 it did nothing on a member that wasn't the root. A pilot on an older version isn't
+crashed by one, so in a room where that matters everyone needs 1.5.1.
 
 ---
 

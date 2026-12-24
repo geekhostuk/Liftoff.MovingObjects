@@ -486,7 +486,13 @@ public sealed partial class Plugin : BaseUnityPlugin
 
     private static void InjectPlayers(IEnumerable<MoItem> items, Dictionary<string, GameObject> groupRoots)
     {
-        foreach (var item in items)
+        var itemList = items as IReadOnlyCollection<MoItem> ?? items.ToList();
+        // The objects that kill by themselves, and the roots that do it for items of their group.
+        var killers = new HashSet<GameObject>(itemList.Where(item => item.Options?.killOnContact == true).Select(item => item.Object));
+        var moving = new HashSet<GameObject>(itemList.Where(HasMotion).Select(item => item.Object));
+        var killingMembers = new Dictionary<GameObject, List<MoItem>>();
+
+        foreach (var item in itemList)
         {
             // Its trigger, its motion and its hazard, each whether or not the others could be set up.
             var waitForTrigger = !string.IsNullOrEmpty(item.Blueprint.mo_triggerOptions?.triggerName);
@@ -499,11 +505,12 @@ public sealed partial class Plugin : BaseUnityPlugin
             // pose toward their own captured _initPosition — they fight and the group locks up. That is
             // exactly why honk's fan (shaft + 4 blades, all five carrying animation config) span in
             // preview, which uses a single follow-driver, yet froze in flight. So skip the motion
-            // player for non-root grouped members. Triggers and hazard-on-contact don't add a
-            // competing body, so they still apply per member.
+            // player for non-root grouped members. Triggers don't add a competing body, so they still
+            // apply per member; a hazard goes on the root, which has the body (see below).
+            GameObject root = null;
             var isNonRootGroupMember =
                 !string.IsNullOrEmpty(item.GroupId)
-                && groupRoots.TryGetValue(item.GroupId, out var root)
+                && groupRoots.TryGetValue(item.GroupId, out root)
                 && root != item.Object;
 
             if (!isNonRootGroupMember && HasMotion(item))
@@ -515,10 +522,26 @@ public sealed partial class Plugin : BaseUnityPlugin
                         AddAnimation(item, waitForTrigger);
                 });
 
-            // Hazard-on-contact turns the moving object into a drone-killer (idempotent).
-            if (item.Options?.killOnContact == true && item.Object.GetComponent<HazardContact>() == null)
-                Try("make a hazard of", item.Flag, () => item.Object.AddComponent<HazardContact>());
+            // Hazard-on-contact turns the moving object into a drone-killer (idempotent). An item its
+            // group carries does it from the root: Unity tells the object with the body about a
+            // contact, never the item. In a group that doesn't move there is no such body.
+            var carried = isNonRootGroupMember && moving.Contains(root) && item.Object.transform.IsChildOf(root.transform);
+            switch (HazardRules.PlaceFor(killers.Contains(item.Object), carried, carried && killers.Contains(root)))
+            {
+                case HazardRules.Place.Item:
+                    Try("make a hazard of", item.Flag, () => HazardContact.Put(item.Object));
+                    break;
+                case HazardRules.Place.Root:
+                    if (!killingMembers.TryGetValue(root, out var members))
+                        killingMembers[root] = members = new List<MoItem>();
+                    members.Add(item);
+                    break;
+            }
         }
+
+        foreach (var (groupRoot, members) in killingMembers)
+            Try("make a hazard in the group of", members[0].Flag,
+                () => HazardContact.Put(groupRoot, members.Select(member => member.Object.transform)));
     }
 
     // One motion driver per group: the elected member is the root that GroupItems parents the others
