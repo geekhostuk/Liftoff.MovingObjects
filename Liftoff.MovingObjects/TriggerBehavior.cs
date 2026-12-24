@@ -11,6 +11,9 @@ namespace Liftoff.MovingObjects;
 internal class TriggerName : MonoBehaviour
 {
     public string triggerName;
+
+    // Where the item comes in the track, for "first" and "second" among items with the same name.
+    public TrackOrder order;
 }
 
 internal class TriggerBehavior : MonoBehaviour
@@ -31,12 +34,18 @@ internal class TriggerBehavior : MonoBehaviour
     private Collider[] _colliders;
     private int _droneLayer;
 
-    private bool _triggered;
+    // One firing a pass, and the drone whose pass it was.
+    private readonly TriggerGate _gate = new TriggerGate();
+    private Rigidbody _firedBy;
+    private bool _firedWithoutBody;
 
-    // Set when the trigger fired from a swept (tunneling) pass rather than a real
-    // OnTriggerEnter. Such a pass produces no matching OnTriggerExit to clear _triggered,
-    // so we release it ourselves on the next physics step (the drone is already past).
-    private bool _sweptTriggered;
+    // The reach of a drone nothing has measured.
+    private const float UnknownReach = 0.3f;
+
+    public bool Armed => _gate.Armed;
+
+    // How many times it has fired since the track loaded.
+    public int Fired { get; private set; }
 
     public float? triggerMaxSpeed;
     public float? triggerMinSpeed;
@@ -78,7 +87,7 @@ internal class TriggerBehavior : MonoBehaviour
         _colliders = GetComponents<Collider>();
 
         var targetTriggers = FindObjectsByType<TriggerName>(FindObjectsSortMode.None)
-            .Where(t => string.Equals(t.triggerName, triggerTarget)).ToArray();
+            .Where(t => string.Equals(t.triggerName, triggerTarget)).OrderBy(t => t.order).ToArray();
         if (triggerTeleport)
             _teleportTargets = targetTriggers.Select(t => t.transform).ToArray();
         _animationPlayers = targetTriggers.Select(t => t.GetComponent<AnimationPlayer>()).Where(p => p != null)
@@ -128,7 +137,10 @@ internal class TriggerBehavior : MonoBehaviour
             }
         }
 
-        _triggered = true;
+        _gate.Fire();
+        _firedBy = body;
+        _firedWithoutBody = body == null;
+        Fired++;
         _hasFiredOnce = true;
         if (triggerCooldown > 0f)
             _cooldownUntil = Time.time + triggerCooldown;
@@ -137,17 +149,17 @@ internal class TriggerBehavior : MonoBehaviour
         foreach (var player in _animationPlayers)
         {
             Log.LogDebug($"Triggered animation: {player} from '{triggerTarget}'");
-            player.Trigger();
+            Try("start or stop an animation", player.Trigger);
         }
 
         foreach (var player in _physicsPlayers)
         {
             Log.LogDebug($"Triggered physics: {player} from '{triggerTarget}'");
-            player.Trigger();
+            Try("start an object's physics", player.Trigger);
         }
 
         if (_teleportTargets != null && _teleportTargets.Length > 0 && body != null && _teleportDrone == null)
-            QueueTeleport(body, speed);
+            Try("teleport the drone", () => QueueTeleport(body, speed));
 
         if (boostEnabled && body != null)
             ApplyBoost(body);
@@ -155,9 +167,23 @@ internal class TriggerBehavior : MonoBehaviour
         if (playSoundOnTrigger && _soundTriggers != null && PlaySoundMethod != null)
             foreach (var sound in _soundTriggers)
                 if (sound != null)
-                    PlaySoundMethod.Invoke(sound, null);
+                    Try("play a sound", () => PlaySoundMethod.Invoke(sound, null));
 
         return true;
+    }
+
+    // Each thing a trigger does stands alone: a target that fails is named in the log, and the rest
+    // still happen.
+    private void Try(string what, System.Action act)
+    {
+        try
+        {
+            act();
+        }
+        catch (System.Exception ex)
+        {
+            Log.LogError($"Trigger '{triggerTarget}' could not {what}: {ex}");
+        }
     }
 
     // Boost / brake gate: rescale the drone's speed in place (no teleport) on pass. An absolute
@@ -242,7 +268,7 @@ internal class TriggerBehavior : MonoBehaviour
 
     public void OnTriggerEnter(Collider other)
     {
-        if (other.gameObject.layer != _droneLayer || _triggered)
+        if (other.gameObject.layer != _droneLayer || !_gate.Armed)
             return;
 
         HandlePass(other.attachedRigidbody);
@@ -250,8 +276,12 @@ internal class TriggerBehavior : MonoBehaviour
 
     public void OnTriggerExit(Collider other)
     {
-        if (_triggered && other.gameObject.layer == _droneLayer)
-            _triggered = false;
+        // Only for a drone with no body to follow; FixedUpdate watches the others.
+        if (_firedWithoutBody && other.gameObject.layer == _droneLayer)
+        {
+            _firedWithoutBody = false;
+            _gate.Rearm();
+        }
     }
 
     // Wind / force volume: apply a continuous force to the drone every physics step it overlaps
@@ -278,25 +308,26 @@ internal class TriggerBehavior : MonoBehaviour
     // the event never fires. Here we sweep the drone's path (previous->current position this
     // step) against our own collider(s); if the segment crosses one, the drone went through it
     // regardless of speed. The drone never being "inside" on any step is exactly the slow-case
-    // OnTriggerEnter still covers, so the two paths together cover every speed.
+    // OnTriggerEnter still covers, so the two paths together cover every speed. TriggerGate keeps
+    // the two from both firing on one pass.
     private void FixedUpdate()
     {
-        // A swept pass leaves _triggered stuck (no OnTriggerExit follows a tunnel) — release it
-        // now that the drone has moved on, so the gate can fire again on a later lap.
-        if (_sweptTriggered)
-        {
-            _sweptTriggered = false;
-            _triggered = false;
-        }
-
-        if (_triggered || _colliders == null)
+        if (_colliders == null)
             return;
+
+        // The step it's ready again in isn't swept: that stretch is the tail of the pass that fired it.
+        if (!_gate.Armed)
+        {
+            WatchForClear();
+            return;
+        }
 
         foreach (var drone in DroneTrajectory.Active)
         {
             if (drone == null || drone.Body == null)
                 continue;
 
+            drone.SampleNow();
             var prev = drone.PreviousPosition;
             var seg = drone.CurrentPosition - prev;
             var dist = seg.magnitude;
@@ -312,15 +343,43 @@ internal class TriggerBehavior : MonoBehaviour
                     break;
                 }
 
-            if (!crossed)
-                continue;
-
-            if (HandlePass(drone.Body))
-            {
-                _sweptTriggered = true;
+            if (crossed && HandlePass(drone.Body))
                 break;
-            }
         }
+    }
+
+    // Ready again once the drone that fired it is clear of it, or gone.
+    private void WatchForClear()
+    {
+        // Nothing to watch: OnTriggerExit makes it ready again.
+        if (_firedWithoutBody)
+            return;
+
+        if (_firedBy == null)
+        {
+            _gate.Rearm();
+            return;
+        }
+
+        var drone = _firedBy.GetComponent<DroneTrajectory>();
+        var reach = drone != null ? drone.Reach : UnknownReach;
+        _gate.Observe(DistanceTo(_firedBy.position), reach);
+    }
+
+    // How far a point is from the nearest of this trigger's volumes: 0 inside one.
+    private float DistanceTo(Vector3 point)
+    {
+        var nearest = float.PositiveInfinity;
+        foreach (var col in _colliders)
+        {
+            if (col == null || !col.enabled)
+                continue;
+            // ClosestPoint can't be asked of a mesh that isn't convex.
+            var closest = col is MeshCollider { convex: false } ? col.bounds.ClosestPoint(point) : col.ClosestPoint(point);
+            nearest = Mathf.Min(nearest, Vector3.Distance(closest, point));
+        }
+
+        return nearest;
     }
 
     private void LateUpdate()
@@ -349,8 +408,9 @@ internal class TriggerBehavior : MonoBehaviour
     // one-shot gate fires again on the next flight without a scene reload.
     public void ResetState()
     {
-        _triggered = false;
-        _sweptTriggered = false;
+        _gate.Rearm();
+        _firedBy = null;
+        _firedWithoutBody = false;
         _hasFiredOnce = false;
         _cooldownUntil = 0f;
         _sequentialIndex = 0;

@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Liftoff.MovingObjects;
 
 // Attached to each drone rigidbody. Records the drone's position at the start of each physics
-// step. TriggerBehavior uses the previous->current segment to sweep-test against trigger volumes,
+// step, whichever script asks first (see SampleNow). TriggerBehavior uses the previous->current segment to sweep-test against trigger volumes,
 // which catches fast passes that tunnel straight through a trigger between two physics steps and
 // would otherwise never raise OnTriggerEnter.
 //
@@ -21,10 +21,27 @@ internal class DroneTrajectory : MonoBehaviour
     internal static readonly List<DroneTrajectory> Active = new();
 
     private Rigidbody _body;
+    private double _sampledAt = double.NegativeInfinity;
+    private float _reach = -1f;
 
     public Rigidbody Body => _body;
     public Vector3 PreviousPosition { get; private set; }
     public Vector3 CurrentPosition { get; private set; }
+
+    // How far any part of the drone reaches from its middle, whichever way round it is. Kept to what a
+    // drone can be, in case something on it has a collider far bigger than it is.
+    public float Reach => _reach >= 0f ? _reach : _reach = Mathf.Clamp(MeasureReach(), 0.05f, 1f);
+
+    private float MeasureReach()
+    {
+        var reach = 0f;
+        var droneLayer = LayerMask.NameToLayer("Drone");
+        foreach (var part in GetComponentsInChildren<Collider>())
+            if (part.enabled && part.gameObject.layer == droneLayer)
+                reach = Mathf.Max(reach,
+                    Vector3.Distance(part.bounds.center, transform.position) + part.bounds.extents.magnitude);
+        return reach;
+    }
 
     private void Awake()
     {
@@ -54,6 +71,18 @@ internal class DroneTrajectory : MonoBehaviour
 
     private void FixedUpdate()
     {
+        SampleNow();
+    }
+
+    // Record where the drone is, once per physics step however often it's called. The triggers call it
+    // before they look at the path, so what they see doesn't depend on which script Unity runs first:
+    // before, half of them could be looking at the step before.
+    public void SampleNow()
+    {
+        var now = Time.fixedTimeAsDouble;
+        if (_sampledAt >= now)
+            return;
+
         if (_body == null)
         {
             _body = GetComponent<Rigidbody>();
@@ -61,10 +90,10 @@ internal class DroneTrajectory : MonoBehaviour
                 return;
         }
 
-        // Sample the trajectory once per physics step. Positions read in FixedUpdate are the
-        // start-of-step positions (integration happens after all FixedUpdates), so consecutive
-        // samples form the drone's actual path between steps.
+        // Positions read in FixedUpdate are the start-of-step positions (integration happens after
+        // all FixedUpdates), so consecutive samples form the drone's actual path between steps.
         PreviousPosition = CurrentPosition;
         CurrentPosition = _body.position;
+        _sampledAt = now;
     }
 }
